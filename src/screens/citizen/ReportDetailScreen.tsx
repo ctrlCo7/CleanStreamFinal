@@ -1,21 +1,19 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, SafeAreaView, Image, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, SafeAreaView, ActivityIndicator } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../../hooks/useTheme';
 import { useAppSettings } from '../../services/appSettings';
 import { ThemeColors } from '../../constants/theme';
-import { CleanupResult, CONCERN_LABELS, CrewTracking, RootStackParamList, WasteReport } from '../../types';
+import { CleanupResult, CONCERN_LABELS, RootStackParamList, WasteReport } from '../../types';
 import { formatPH } from '../../utils/phTime';
 import { formatDateKey } from '../../utils/dates';
 import { Badge } from '../../components/common/Badge';
 import { BackIcon } from '../../components/common/TabIcons';
-import { getReportById } from '../../services/reportsService';
+import { getReportById, reportPhotos } from '../../services/reportsService';
+import { PhotoGallery } from '../../components/common/PhotoGallery';
 import { useMessageBarangay } from '../../hooks/useMessageBarangay';
 import { BarangayPickerSheet } from '../../components/common/BarangayPickerSheet';
 import { reportBarangayId } from '../../services/assignmentRules';
-import { useAppSelector } from '../../store/hooks';
-import { subscribeTrackingForReport } from '../../services/crewTrackingService';
-import { CrewTrackingCard } from '../../components/map/CrewTrackingCard';
 import { CleanupResultCard } from '../../components/report/CleanupResultCard';
 import { loadCleanupResult } from '../../services/crewService';
 
@@ -34,17 +32,9 @@ export default function CitizenReportDetailScreen({ navigation, route }: Props) 
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { features } = useAppSettings();
   const { reportId } = route.params;
-  const { user } = useAppSelector((s) => s.auth);
   const [report, setReport] = useState<WasteReport | null>(null);
   const { open: messageBarangay, opening: contactingBarangay } = useMessageBarangay();
   const [pickingBarangay, setPickingBarangay] = useState(false);
-  const [tracking, setTracking] = useState<CrewTracking | null>(null);
-
-  // Like a delivery app: the resident follows the cleanup truck while it drives to their report.
-  useEffect(() => {
-    if (!user?.uid) return;
-    return subscribeTrackingForReport(reportId, user.uid, setTracking);
-  }, [reportId, user?.uid]);
 
   const [loadIssue, setLoadIssue] = useState('');
   // The crew's before/after photos once the cleanup is done (what "Cleaned up!" opens to).
@@ -104,10 +94,10 @@ export default function CitizenReportDetailScreen({ navigation, route }: Props) 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {/* Photo */}
         {report.photoURL ? (
-          <Image source={{ uri: report.photoURL }} style={styles.photo} resizeMode="cover" />
+          <PhotoGallery urls={reportPhotos(report)} style={styles.photo} />
         ) : (
           <View style={styles.photoPlaceholder}>
-            <Text style={{ color: colors.textHint, fontSize: 12 }}>{report.photoPending ? 'Your photo is still uploading. It will appear when you are back online.' : 'No photo available'}</Text>
+            <Text style={{ color: colors.textHint, fontSize: 12 }}>{'No photo available'}</Text>
           </View>
         )}
 
@@ -124,9 +114,6 @@ export default function CitizenReportDetailScreen({ navigation, route }: Props) 
             : <CleanupResultCard result={cleanup} fallbackBeforeURL={report.photoURL || undefined} />
         )}
 
-        {/* Live cleanup truck, while it is on the way */}
-        {report.status !== 'completed' && <CrewTrackingCard tracking={tracking} />}
-
         {/* Details table */}
         <View style={styles.detailTable}>
           {[
@@ -136,8 +123,7 @@ export default function CitizenReportDetailScreen({ navigation, route }: Props) 
             { k: 'GPS location', v: `${report.location?.latitude.toFixed(4)}°N, ${report.location?.longitude.toFixed(4)}°E` },
             { k: 'Barangay', v: report.location?.barangay || '—' },
             { k: 'Primary waste', v: report.aiAnalysis?.wasteTypes[0]?.label || '—' },
-            { k: 'Hazardous', v: report.aiAnalysis?.hazardousDetected ? 'Yes — Hazardous material' : 'No', red: report.aiAnalysis?.hazardousDetected },
-            { k: 'CNN confidence', v: report.aiAnalysis ? `${report.aiAnalysis.confidence}%` : '—' },
+            { k: 'Hazardous', v: report.aiAnalysis?.hazardousDetected ? 'Yes, do not touch it' : 'No', red: report.aiAnalysis?.hazardousDetected },
             { k: 'Status', v: report.status, badge: true },
           ].map((row) => (
             <View key={row.k} style={styles.detailRow}>

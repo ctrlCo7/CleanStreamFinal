@@ -13,8 +13,6 @@ import { MapPreview } from '../../components/common/MapPreview';
 import { BellIcon, CameraIcon } from '../../components/common/TabIcons';
 import { subscribeToNotifications } from '../../services/notificationService';
 import { isRainySeason } from '../../services/waterwayAssessment';
-import { syncOfflineReports } from '../../services/offlineQueue';
-import { useOfflineQueue } from '../../hooks/useOfflineQueue';
 import { useT } from '../../hooks/useT';
 import { useAppSettings } from '../../services/appSettings';
 import Svg, { Path, Circle } from 'react-native-svg';
@@ -31,12 +29,6 @@ export default function CitizenHomeScreen() {
   const [hasUnreadNotifs, setHasUnreadNotifs] = useState(false);
   const { t } = useT();
   const { features } = useAppSettings();
-  const queue = useOfflineQueue();
-  const myQueued = queue.items.filter((i) => i.userId === user?.uid);
-  const uploadNow = () => {
-    if (!user?.uid) return;
-    syncOfflineReports(user.uid, true).then((n) => { if (n > 0) load(); });
-  };
 
   const load = useCallback(() => {
     if (user?.uid) dispatch(fetchUserReports(user.uid));
@@ -115,23 +107,6 @@ export default function CitizenHomeScreen() {
             {t(rainy ? 'home.rainyText' : 'home.dryText')}
           </Text>
         </View>
-
-        {/* Reports filed without signal, waiting to upload */}
-        {myQueued.length > 0 && (
-          <View style={styles.queueCard}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.queueTitle}>
-                {myQueued.length === 1 ? t('offline.one') : t('offline.many', { n: myQueued.length })}
-              </Text>
-              <Text style={styles.queueSub}>
-                {myQueued.some((i) => i.attempts >= 3) ? t('offline.stuck') : t('offline.auto')}
-              </Text>
-            </View>
-            <TouchableOpacity style={styles.queueBtn} onPress={uploadNow} disabled={queue.syncing}>
-              <Text style={styles.queueBtnText}>{queue.syncing ? t('offline.uploading') : t('offline.uploadNow')}</Text>
-            </TouchableOpacity>
-          </View>
-        )}
 
         {/* My activity */}
         <View style={styles.statsCard}>
@@ -270,14 +245,6 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   tipTitle: { fontSize: 12, fontWeight: '700' },
   tipText: { fontSize: 12, lineHeight: 17 },
 
-  queueCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 14, padding: 12,
-    backgroundColor: Colors.amberBg, borderWidth: 1, borderColor: Colors.amber,
-  },
-  queueTitle: { fontSize: 13, fontWeight: '700', color: Colors.amberText },
-  queueSub: { fontSize: 12, color: Colors.amberText, marginTop: 2, lineHeight: 16 },
-  queueBtn: { backgroundColor: Colors.amber, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
-  queueBtnText: { fontSize: 12, fontWeight: '700', color: '#fff' },
 
   statsCard: { flexDirection: 'row', backgroundColor: Colors.surface, borderRadius: 18, paddingVertical: 14, ...shadow(Colors) },
   stat: { flex: 1, alignItems: 'center' },

@@ -6,8 +6,8 @@ import { MapErrorBoundary } from './MapErrorBoundary';
 import { OsmMapView, OsmMarker } from './OsmMapView';
 import { useMapEngine } from '../../hooks/useMapFallback';
 import { nativeMapLook } from '../map/mapTheme';
-import { TeardropPin, useMarkerDrawing } from '../map/MapIcons';
-import { getMarkerColor } from '../../utils/mapUtils';
+import { severityPinProps } from '../map/severityPin';
+import { getMarkerColor, isMappablePosition } from '../../utils/mapUtils';
 
 
 
@@ -20,16 +20,11 @@ interface HotspotPin {
 
 /** Same colours as the full map and its legend; unknown severities still get a colour. */
 function PreviewPin({ pin }: { pin: HotspotPin }) {
-  const color = getMarkerColor(pin.severity);
-  const drawing = useMarkerDrawing(color);
   return (
     <Marker
       coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
-      anchor={{ x: 0.5, y: 1 }}
-      tracksViewChanges={drawing}
-    >
-      <TeardropPin color={color} glow={pin.severity === 'critical'} />
-    </Marker>
+      {...severityPinProps(pin.severity)}
+    />
   );
 }
 
@@ -49,13 +44,15 @@ const CEBU_REGION = {
 };
 
 export function MapPreview({
-  pins = [],
+  pins: allPins = [],
   onPress,
   height = 130,
   tagText = 'Live hotspot map · Tap to expand',
   accentColor,
 }: MapPreviewProps) {
   const { colors, isDark } = useTheme();
+  // Only real positions in the Philippines: one broken position must not blank the preview.
+  const pins = useMemo(() => allPins.filter((p) => isMappablePosition(p.latitude, p.longitude)), [allPins]);
   const resolvedAccent = accentColor ?? colors.tealDark;
 
   // Google Maps / Apple Maps, or OpenFreeMap on Huawei phones and when the native map can't start.

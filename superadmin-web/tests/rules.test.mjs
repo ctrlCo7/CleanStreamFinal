@@ -348,20 +348,11 @@ await check("a citizen can't change settings", assertFails(setDoc(doc(ct, 'syste
 await check("a deactivated Super Admin can't change settings", assertFails(setDoc(doc(as('sa_off'), 'systemSettings', 'app'), { maintenanceMode: false }, { merge: true })));
 await check('the Super Admin deletes a checkpoint', assertSucceeds(deleteDoc(doc(sa, 'checkpoints', 'cp_b2'))));
 
-console.log('\n== Live crew tracking');
-const trip = (over = {}) => ({ taskId: 't1', reportId: 'r_b1', crewId: 'cl', barangayId: 'b1', status: 'en_route',
-  latitude: 10.3, longitude: 123.9, heading: 90, destination: { latitude: 10.31, longitude: 123.89 }, route: [], updatedAtMs: 1, ...over });
-await check('the assigned crew leader starts sharing their trip', assertSucceeds(setDoc(doc(as('cl'), 'crewTracking', 't1'), trip())));
-await check('...and updates their position', assertSucceeds(updateDoc(doc(as('cl'), 'crewTracking', 't1'), { latitude: 10.301, updatedAtMs: 2 })));
-await check("another crew can't post a trip for someone else's task", assertFails(setDoc(doc(as('cl2'), 'crewTracking', 't1'), trip({ crewId: 'cl2' }))));
-await check("a crew can't point the trip at another barangay", assertFails(setDoc(doc(as('cl'), 'crewTracking', 't1'), trip({ barangayId: 'b2' }))));
-await check("a crew can't add a stranger as the 'reporter'", assertFails(setDoc(doc(as('cl'), 'crewTracking', 't1'), trip({ reporterUserId: 'victim' }))));
-await check("an official can't fake a crew's position", assertFails(updateDoc(doc(bg1, 'crewTracking', 't1'), { latitude: 0 })));
-await check("the barangay's official sees the truck", assertSucceeds(getDoc(doc(bg1, 'crewTracking', 't1'))));
-await check("another barangay's official doesn't", assertFails(getDoc(doc(bg2, 'crewTracking', 't1'))));
-await check("the Admin sees their barangay's trucks on the way", assertSucceeds(getDocs(query(collection(ad, 'crewTracking'), where('barangayId', '==', 'b1'), where('status', '==', 'en_route')))));
-await check("the Admin can't list every barangay's trucks", assertFails(getDocs(query(collection(ad, 'crewTracking'), where('status', '==', 'en_route')))));
-await check("an unrelated citizen can't see where the crew is", assertFails(getDoc(doc(ct, 'crewTracking', 't1'))));
+console.log('\n== Live crew tracking is switched off');
+const trip = { taskId: 't1', reportId: 'r_b1', crewId: 'cl', barangayId: 'b1', status: 'en_route', latitude: 10.3, longitude: 123.9, updatedAtMs: 1 };
+await check("even the assigned crew leader can't share a live position", assertFails(setDoc(doc(as('cl'), 'crewTracking', 't1'), trip)));
+await check("the barangay's official can't read crew positions", assertFails(getDoc(doc(bg1, 'crewTracking', 't1'))));
+await check("the Super Admin can't read crew positions", assertFails(getDocs(collection(sa, 'crewTracking'))));
 
 console.log('\n== Profiles: people edit their own details, not their barangay');
 await check('a citizen edits their own name', assertSucceeds(updateDoc(doc(ct, 'users', 'ct'), { firstName: 'New', lastName: 'Name', displayName: 'New Name' })));
@@ -397,7 +388,7 @@ await check('the assigned crew marks the report in progress', assertSucceeds(upd
 await check("another crew can't", assertFails(updateDoc(doc(as('cl2'), 'reports', 'r_asg2'), { status: 'in_progress' })));
 await check("the crew can't complete the report", assertFails(updateDoc(doc(as('cl'), 'reports', 'r_asg'), { status: 'completed' })));
 
-await check('a verified report with a pending photo: the reporter finishes the upload', assertSucceeds(updateDoc(doc(ct, 'reports', 'r_photo'), { photoURL: 'https://res.cloudinary.com/x.jpg', photoPending: false })));
+await check("photos aren't uploaded later any more: the reporter can't set the photo of a verified report", assertFails(updateDoc(doc(ct, 'reports', 'r_photo'), { photoURL: 'https://res.cloudinary.com/x.jpg', photoPending: false })));
 await check('...and can never swap the photo after that', assertFails(updateDoc(doc(ct, 'reports', 'r_photo'), { photoURL: 'https://res.cloudinary.com/other.jpg' })));
 await check("a reporter can't change the photo of a verified report", assertFails(updateDoc(doc(ct, 'reports', 'qa1'), { photoURL: 'https://x/fake.jpg' })));
 

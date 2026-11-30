@@ -279,8 +279,10 @@ export interface WasteReport {
   barangay?: string;
   location: GeoLocation;
   photoURL: string;
+  /** Every live capture, the main photo (photoURL) first. Older reports have only photoURL. */
+  photoURLs?: string[];
   thumbnailURL?: string;
-  /** The photo couldn't be uploaded yet; the reporter's phone keeps retrying (photoRetry.ts). */
+  /** Old reports only: set by earlier builds when a photo upload was left to retry later. */
   photoPending?: boolean;
   notes?: string;
   checkpoint?: string;
@@ -436,52 +438,6 @@ export interface CleanupTask {
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
-}
-
-// ─── Live crew tracking ───────────────────────────────────────────────────────
-
-/**
- * The crew's trip to a cleanup site, in `crewTracking/{taskId}`. Written only by the crew
- * leader's phone while the trip is active; read by the official, the Admin and the
- * resident who reported the waste (see crewTrackingService.ts and firestore.rules).
- */
-export interface CrewTracking {
-  taskId: string;
-  reportId: string;
-  crewId: string;
-  crewName: string;
-  barangayId: string;
-  reporterUserId?: string;
-  status: 'en_route' | 'arrived' | 'ended';
-  latitude: number;
-  longitude: number;
-  /** Degrees, 0 = north. */
-  heading: number;
-  /** Metres per second, when the phone reports it. */
-  speed?: number;
-  accuracy?: number;
-  destination: { latitude: number; longitude: number };
-  /** Road route from where the trip (or the last re-route) started, simplified. */
-  route: Array<{ latitude: number; longitude: number }>;
-  routeSource: 'osrm' | 'straight';
-  routeDistanceM: number;
-  routeDurationS: number;
-  remainingM: number;
-  etaSeconds: number;
-  /** Metres driven along `route` (when the truck is on it), so viewers can glide it along the road. */
-  alongM?: number;
-  /** True when the truck is on its route and shown on the road rather than at the raw GPS fix. */
-  onRoute?: boolean;
-  /** True while the truck is away from its route (a new route is being worked out). */
-  offRoute?: boolean;
-  /** Bumped every time the route is recalculated, so viewers know the old one no longer applies. */
-  routeVersion?: number;
-  /** Length of the first route of the trip (re-routes don't change it), for "40% of the way". */
-  tripDistanceM?: number;
-  startedAt: number;
-  /** Milliseconds since epoch on the crew's phone, for "updated 5 s ago". */
-  updatedAtMs: number;
-  arrivedAt?: number;
 }
 
 // ─── Cleanup Events ───────────────────────────────────────────────────────────

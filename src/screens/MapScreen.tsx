@@ -14,22 +14,18 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import MapView, { Circle, Marker } from 'react-native-maps';
 import { useTheme } from '../hooks/useTheme';
 import { ThemeColors } from '../constants/theme';
-import { CrewTracking, RootStackParamList, WasteReport, SeverityLevel } from '../types';
+import { RootStackParamList, WasteReport, SeverityLevel } from '../types';
 import { BackIcon } from '../components/common/TabIcons';
 import { useMapReports } from '../hooks/useMapReports';
 import { MapErrorBoundary } from '../components/common/MapErrorBoundary';
 import { useMapEngine } from '../hooks/useMapFallback';
 import { OsmArea, OsmMapView, OsmMarker } from '../components/common/OsmMapView';
+import { severityPinProps } from '../components/map/severityPin';
 import { findHotspots, HOTSPOT_RADIUS_M } from '../services/reportProximity';
 
 const HOTSPOT_COLOR = '#DC2626';
 import { formatVolume } from '../utils/units';
 import { nativeMapLook } from '../components/map/mapTheme';
-import { TruckIcon } from '../components/map/MapIcons';
-import { subscribeActiveTrips } from '../services/crewTrackingService';
-import { formatEta } from '../services/routeMath';
-import { useTrackedTruck } from '../hooks/useGlide';
-import { MotionMemo, nextMotion } from '../components/map/truckMotion';
 import { useAppSelector } from '../store/hooks';
 import {
   getMarkerColor,
@@ -39,6 +35,8 @@ import {
   SEVERITY_LABELS,
   ORDERED_SEVERITIES,
   SeverityCount,
+  MapRegion,
+  regionForPoints,
 } from '../utils/mapUtils';
 
 
@@ -54,21 +52,8 @@ const CEBU = {
 const FILTER_OPTIONS = ['All', 'Critical', 'High', 'Moderate', 'Low'] as const;
 
 // ─── Report pins ──────────────────────────────────────────────────────────────
-//
-// Pins are ready-made images, one per severity, that Google Maps and Apple Maps draw
-// natively. Pins drawn as React views have to be photographed by the map first, and on
-// Android (new architecture) that photo is often taken before the colour is drawn, so
-// pins came out blank or uncoloured.
+// Coloured by severity: see severityPin.ts for why Android uses Google Maps' own tinted pin.
 
-const PIN_IMAGES: Record<SeverityLevel, number> = {
-  low: require('../../assets/images/pins/pin-low.png'),
-  moderate: require('../../assets/images/pins/pin-moderate.png'),
-  high: require('../../assets/images/pins/pin-high.png'),
-  critical: require('../../assets/images/pins/pin-critical.png'),
-};
-// The pin's tip (the exact spot) is 46 of its 48 points down.
-// (pin images: assets/images/pins, made by rendering an SVG at 1x/2x/3x)
-const PIN_ANCHOR = { x: 0.5, y: 46 / 48 };
 // Worse reports are drawn on top of milder ones nearby.
 const PIN_Z: Record<SeverityLevel, number> = { low: 1, moderate: 2, high: 3, critical: 4 };
 
@@ -82,10 +67,8 @@ const SeverityMarker = memo(
   ({ report, selected, onSelect }: SeverityMarkerProps) => (
     <Marker
       coordinate={{ latitude: report.location.latitude, longitude: report.location.longitude }}
-      image={PIN_IMAGES[report.severity] ?? PIN_IMAGES.low}
-      anchor={PIN_ANCHOR}
+      {...severityPinProps(report.severity)}
       zIndex={selected ? 50 : PIN_Z[report.severity] ?? 1}
-      tracksViewChanges={false}
       onPress={() => onSelect(report.id)}
       accessibilityLabel={`${SEVERITY_LABELS[report.severity] ?? 'Report'} report`}
     />
@@ -222,35 +205,6 @@ const MapLegend = memo(({ styles }: { styles: ReturnType<typeof createStyles> })
   </View>
 ));
 
-// ─── Live trucks (officials and Admin) ────────────────────────────────────────
-
-/** A cleanup truck on its way, driving along the road between GPS updates and facing where it goes. */
-function LiveTruckMarker({ trip, onPress }: { trip: CrewTracking; onPress: (taskId: string) => void }) {
-  const pos = useTrackedTruck(trip);
-  // Let the truck drawing render once, then freeze it (Android snapshots marker views).
-  const [drawing, setDrawing] = useState(true);
-  useEffect(() => {
-    const id = setTimeout(() => setDrawing(false), 800);
-    return () => clearTimeout(id);
-  }, []);
-  if (!pos) return null;
-  return (
-    <Marker
-      coordinate={pos}
-      anchor={{ x: 0.5, y: 0.5 }}
-      flat
-      rotation={pos.heading}
-      tracksViewChanges={drawing}
-      zIndex={20}
-      title={trip.crewName}
-      description={`On the way · arriving in ${formatEta(trip.etaSeconds)}`}
-      onCalloutPress={() => onPress(trip.taskId)}
-    >
-      <TruckIcon size={40} />
-    </Marker>
-  );
-}
-
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 export default function MapScreen({ navigation }: Props) {
@@ -259,16 +213,21 @@ export default function MapScreen({ navigation }: Props) {
   const { reports, loading, counts, total, error: reportsError, hiddenCount } = useMapReports();
   const [filter, setFilter] = useState('All');
   const viewer = useAppSelector((s) => s.auth.user);
-  const [trips, setTrips] = useState<CrewTracking[]>([]);
   const mapRef = React.useRef<MapView>(null);
 
-  // Officials and the Admin see cleanup trucks on the road, like a dispatcher.
+  // Frame the reports when the map opens: the default Cebu City view can leave a barangay's
+  // pins (e.g. in the uplands) just off screen. Worked out once, so the user's panning sticks.
+  const [reportsView, setReportsView] = useState<MapRegion | null>(null);
   useEffect(() => {
-    if (!viewer) return;
-    return subscribeActiveTrips({ role: viewer.role, barangayId: viewer.barangayId }, setTrips);
-  }, [viewer?.role, viewer?.barangayId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const openTask = useCallback((taskId: string) => navigation.navigate('CleanupTaskDetail', { taskId } as never), [navigation]);
+    if (reportsView || loading || reports.length === 0) return;
+    setReportsView(regionForPoints(reports.map((r) => ({ latitude: r.location.latitude, longitude: r.location.longitude }))));
+  }, [loading, reports, reportsView]);
+  const [nativeReady, setNativeReady] = useState(false);
+  // Expo Go and dev builds only (__DEV__): a one-line diagnostic of where the pins go.
+  const [osmDebug, setOsmDebug] = useState('');
+  useEffect(() => {
+    if (nativeReady && reportsView) mapRef.current?.animateToRegion(reportsView, 500);
+  }, [nativeReady, reportsView]);
 
   // Google Maps / Apple Maps, or OpenFreeMap on Huawei phones and when the native map can't start.
   const { engine, onReady: onMapReadyEngine, onError: onMapError } = useMapEngine();
@@ -295,18 +254,6 @@ export default function MapScreen({ navigation }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = useMemo(() => filtered.find((r) => r.id === selectedId) ?? null, [filtered, selectedId]);
   const handleSelect = useCallback((reportId: string) => setSelectedId(reportId), []);
-
-  // Trucks on the OpenFreeMap map (Huawei phones and the fallback); tapping one opens its task.
-  // Each one drives along the road between updates, like on Google/Apple maps.
-  const truckMemos = React.useRef(new Map<string, MotionMemo>());
-  const osmTrucks = useMemo(
-    () => trips.map((t) => {
-      const { target, memo } = nextMotion(truckMemos.current.get(t.taskId), t);
-      truckMemos.current.set(t.taskId, memo);
-      return { id: t.taskId, ...target, label: `${t.crewName} · arriving in ${formatEta(t.etaSeconds)}` };
-    }),
-    [trips],
-  );
 
   // Dumping hotspots, live: 3+ open reports within 100 m in the last 90 days (reportProximity.ts).
   const hotspots = useMemo(() => findHotspots(reports.map((r) => ({
@@ -385,10 +332,10 @@ export default function MapScreen({ navigation }: Props) {
           <OsmMapView
             region={CEBU}
             markers={osmMarkers}
-            trucks={osmTrucks}
             areas={osmAreas}
             onMarkerPress={handleSelect}
-            onTruckPress={openTask}
+            fitRegion={reportsView}
+            onDebug={setOsmDebug}
             style={styles.map}
           />
         ) : (
@@ -402,7 +349,7 @@ export default function MapScreen({ navigation }: Props) {
               showsUserLocation
               showsMyLocationButton={false}
               moveOnMarkerPress={false}
-              onMapReady={onMapReadyEngine}
+              onMapReady={() => { onMapReadyEngine(); setNativeReady(true); }}
               // Tapping the map (not a pin) closes the report card. iOS also reports pin taps here.
               onPress={(e) => { if (e.nativeEvent.action !== 'marker-press') setSelectedId(null); }}
             >
@@ -425,7 +372,6 @@ export default function MapScreen({ navigation }: Props) {
                   zIndex={0}
                 />
               ))}
-              {trips.map((trip) => <LiveTruckMarker key={trip.taskId} trip={trip} onPress={openTask} />)}
             </MapView>
           </MapErrorBoundary>
         )}
@@ -451,27 +397,38 @@ export default function MapScreen({ navigation }: Props) {
             <Text style={[styles.mapNoteText, reportsError ? styles.mapNoteErrorText : null]}>
               {reportsError
                 ?? (viewer?.barangayId
-                  ? `No open reports in Brgy. ${viewer.barangay ?? 'your barangay'} right now.${hiddenCount > 0 ? ` ${hiddenCount} cleaned-up report${hiddenCount === 1 ? ' is' : 's are'} hidden.` : ''} New reports appear here as they come in.`
+                  ? `No open reports in Brgy. ${viewer.barangay ?? 'your barangay'} right now.${hiddenCount > 0 ? ` ${hiddenCount} report${hiddenCount === 1 ? ' is' : 's are'} hidden (cleaned up, or no usable location).` : ''} New reports appear here as they come in.`
                   : 'Your account has no barangay, so there are no barangay reports to show. Your own reports still appear here.')}
             </Text>
           </View>
         )}
 
-        {/* Live badge, with trucks on the road for officials and the Admin */}
+        {__DEV__ && (
+          <View style={styles.debugBox} pointerEvents="none">
+            <Text style={styles.debugText}>
+              {`DEV · ${Platform.OS} · map: ${engine === 'osm' ? 'OpenFreeMap (backup)' : Platform.OS === 'ios' ? 'Apple Maps' : 'Google Maps'}${engine === 'native' ? (nativeReady ? ', ready' : ', not ready yet') : ''}`}
+              {`\nreports ${total} · pins ${filtered.length} · hidden ${hiddenCount}${filtered[0] ? ` · first ${filtered[0].location.latitude.toFixed(4)}, ${filtered[0].location.longitude.toFixed(4)} (${filtered[0].severity})` : ''}`}
+              {reportsView ? `\nframed ${reportsView.latitude.toFixed(3)}, ${reportsView.longitude.toFixed(3)} ±${reportsView.latitudeDelta.toFixed(3)}` : '\nnot framed yet'}
+              {osmDebug ? `\n${osmDebug}` : ''}
+            </Text>
+          </View>
+        )}
+
+        {/* Live badge: the map updates as reports come in */}
         <View style={styles.liveBadge}>
           <View style={styles.liveDot} />
           <Text style={styles.liveText}>
-            {trips.length > 0 ? `Live · 🚚 ${trips.length} on the way` : 'Live'}
+            Live
           </Text>
         </View>
 
-        {/* Back to Cebu City (Google/Apple maps; the OpenStreetMap view has its own zoom buttons) */}
+        {/* Back to the reports, or Cebu City (Google/Apple maps; the OpenStreetMap view has its own zoom buttons) */}
         {engine === 'native' && Platform.OS !== 'web' && !selected && (
           <TouchableOpacity
             style={styles.recenterBtn}
-            onPress={() => mapRef.current?.animateToRegion(CEBU, 600)}
+            onPress={() => mapRef.current?.animateToRegion(reportsView ?? CEBU, 600)}
             accessibilityRole="button"
-            accessibilityLabel="Show all of Cebu City"
+            accessibilityLabel="Show all reports"
           >
             <Text style={styles.recenterIcon}>⌖</Text>
           </TouchableOpacity>
@@ -627,6 +584,8 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
     shadowOpacity: 0.1, shadowRadius: 6, elevation: 3,
   },
   liveDot:  { width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#22C55E' },
+  debugBox: { position: 'absolute', top: 44, left: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: 8, padding: 6, zIndex: 50 },
+  debugText: { color: '#fff', fontSize: 10, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', lineHeight: 14 },
   recenterBtn: {
     position: 'absolute', right: 12, bottom: 16, width: 46, height: 46, borderRadius: 23,
     backgroundColor: 'rgba(255,255,255,0.97)', alignItems: 'center', justifyContent: 'center',

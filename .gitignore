@@ -53,3 +53,6 @@ backups/
 
 # APKs made by scripts/build-apk.ps1
 /builds
+
+# Prepared training images (large; rebuild with ml/prepare_external_datasets.py)
+ml/data/

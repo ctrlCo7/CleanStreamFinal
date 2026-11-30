@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
-  View, Text, ScrollView, TouchableOpacity, StyleSheet, Image, TextInput, ActivityIndicator, Alert,
+  View, Text, ScrollView, TouchableOpacity, StyleSheet, TextInput, ActivityIndicator, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -12,7 +12,8 @@ import { formatDateKey } from '../../utils/dates';
 import { Badge } from '../../components/common/Badge';
 import { BackIcon } from '../../components/common/TabIcons';
 import { useAppSelector } from '../../store/hooks';
-import { getReportById, verifyReport, rejectReport } from '../../services/reportsService';
+import { getReportById, verifyReport, rejectReport, reportPhotos } from '../../services/reportsService';
+import { PhotoGallery } from '../../components/common/PhotoGallery';
 import { HOTSPOT_MIN_REPORTS } from '../../services/reportProximity';
 import { WASTE_TYPE_LABELS } from '../../services/wasteAnalysis';
 import { canViewReport } from '../../services/assignmentRules';
@@ -175,10 +176,10 @@ export default function BarangayVerifyReportDetailScreen({ navigation, route }: 
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {report.photoURL ? (
-          <Image source={{ uri: report.photoURL }} style={styles.photo} resizeMode="cover" />
+          <PhotoGallery urls={reportPhotos(report)} style={styles.photo} />
         ) : (
           <View style={styles.photoPlaceholder}>
-            <Text style={{ color: colors.textHint, fontSize: 12 }}>{report.photoPending ? 'Photo still uploading from the reporter’s phone. Check again shortly before verifying.' : 'No photo available'}</Text>
+            <Text style={{ color: colors.textHint, fontSize: 12 }}>{'No photo available'}</Text>
           </View>
         )}
 

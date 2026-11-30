@@ -11,10 +11,10 @@ import { useTheme } from '../../hooks/useTheme';
 import { maintenanceText, useMaintenance } from '../../hooks/useMaintenance';
 import { useT } from '../../hooks/useT';
 import { StringKey } from '../../i18n/strings';
-import { enqueueReport, isOnline } from '../../services/offlineQueue';
+import { isOnline } from '../../utils/network';
 import { analyzeAndSaveReport } from '../../services/reportSubmission';
 import { ThemeColors } from '../../constants/theme';
-import { ConcernType, RootStackParamList, WaterContext } from '../../types';
+import { ConcernType, RootStackParamList } from '../../types';
 import { addDaysKey, formatPH, phDateKey } from '../../utils/phTime';
 import { formatDateKey } from '../../utils/dates';
 
@@ -22,21 +22,24 @@ const CONCERNS: ConcernType[] = ['clogged_drainage', 'garbage_accumulation', 'po
 import { useAppSelector, useAppDispatch } from '../../store/hooks';
 import { upsertReport } from '../../store/reportsSlice';
 import { watchLocation, CEBU_BARANGAYS, CebuBarangay } from '../../services/locationService';
-import { loadLocalModel } from '../../services/aiService';
+import { analyzeWastePhoto, loadLocalModel } from '../../services/aiService';
+import { appSettings } from '../../services/appSettings';
+import { WasteKind, listKinds, shouldSuggestMorePhotos, wasteKindsInFrame } from '../../services/photoTips';
 import { createReport } from '../../services/reportsService';
 import { GeoLocation } from '../../types';
 import { LocationSearchModal } from '../../components/common/LocationSearchModal';
-import { PinLocationModal } from '../../components/common/PinLocationModal';
-import { isApproximate, needsPin, precisionLabel } from '../../utils/locationPrecision';
+import { precisionLabel } from '../../utils/locationPrecision';
 import { BarangayChoice, BarangayPickerSheet } from '../../components/common/BarangayPickerSheet';
-import { BackIcon, CameraIcon, CheckIcon } from '../../components/common/TabIcons';
+import { BackIcon, CameraIcon } from '../../components/common/TabIcons';
 import Svg, { Path, Circle, Rect } from 'react-native-svg';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-const AI_STEPS: StringKey[] = ['report.step1', 'report.step2', 'report.step3', 'report.step4', 'report.step5'];
+// Picture, analyze, report: the three things the reporter waits for.
+const AI_STEPS: StringKey[] = ['report.step1', 'report.step2', 'report.step3'];
 
-const WATER_CONTEXT_OPTIONS: WaterContext[] = ['in_water', 'riverbank', 'drainage', 'unknown'];
+/** Live captures allowed per report. The first is the main photo the AI analyzes. */
+const MAX_PHOTOS = 4;
 
 export default function CitizenReportScreen() {
   const { colors } = useTheme();
@@ -46,7 +49,32 @@ export default function CitizenReportScreen() {
   const { user } = useAppSelector((s) => s.auth);
   const maintenance = useMaintenance();
   const { t } = useT();
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photoUris, setPhotoUris] = useState<string[]>([]);
+  const photoUri = photoUris[0] ?? null;
+  const addPhoto = (uri: string) => setPhotoUris((p) => [...p, uri].slice(0, MAX_PHOTOS));
+  const removePhoto = (index: number) => setPhotoUris((p) => p.filter((_, i) => i !== index));
+
+  // A quick on-device look at the main photo while the reporter fills in the form: if it shows
+  // several kinds of waste, suggest a close-up photo of each. The report's own analysis still
+  // runs on submit, as before.
+  const mainPhoto = photoUris[0];
+  const [frameKinds, setFrameKinds] = useState<WasteKind[]>([]);
+  const [checkingPhoto, setCheckingPhoto] = useState(false);
+  const [tipDismissed, setTipDismissed] = useState(false);
+  const photoCheckRef = useRef<Promise<void> | null>(null);
+  useEffect(() => {
+    setFrameKinds([]);
+    setTipDismissed(false);
+    if (!mainPhoto || !appSettings().features.aiAnalysis) return undefined;
+    let alive = true;
+    setCheckingPhoto(true);
+    photoCheckRef.current = analyzeWastePhoto(mainPhoto)
+      .then((result) => { if (alive) setFrameKinds(wasteKindsInFrame(result)); })
+      .catch(() => undefined)
+      .finally(() => { if (alive) setCheckingPhoto(false); });
+    return () => { alive = false; };
+  }, [mainPhoto]);
+  const suggestMore = !tipDismissed && shouldSuggestMorePhotos(frameKinds, photoUris.length, MAX_PHOTOS);
   const [location, setLocation] = useState<GeoLocation | null>(null);
   const [geoStatus, setGeoStatus] = useState<'detecting' | 'found' | 'manual' | 'error'>('detecting');
   // Opened by an official from a checkpoint inspection that found an issue: filled in for them.
@@ -56,7 +84,6 @@ export default function CitizenReportScreen() {
   const [incidentDate, setIncidentDate] = useState(phDateKey());
   const [processing, setProcessing] = useState(false);
   const [aiStep, setAiStep] = useState(0);
-  const [waterContext, setWaterContext] = useState<WaterContext>('unknown');
   // Set while analysis runs; calling it stops waiting and files the report without AI.
   const skipAnalysisRef = useRef<(() => void) | null>(null);
 
@@ -70,19 +97,15 @@ export default function CitizenReportScreen() {
   // boundary). GPS keeps refining the position, but the report goes to this barangay.
   const chosenBarangayRef = useRef<BarangayChoice | null>(null);
   const [pickingBarangay, setPickingBarangay] = useState(false);
-  // The reporter's latest real GPS fix (kept even after the report point is pinned or locked).
+  // The reporter's latest real GPS fix (kept even after the report point is locked).
   const [gpsFix, setGpsFix] = useState<GeoLocation | null>(null);
-  // Once the photo is taken (or a pin placed), the report point stays put: walking away
+  // Once the photo is taken, the report point stays put: walking away
   // afterwards must not drag the waste location along with the phone.
   const lockedRef = useRef(false);
-  const [pinPicker, setPinPicker] = useState<{ reason?: string; then?: 'submit' } | null>(null);
-  const pinCheckedRef = useRef(false);
-  const pendingSubmitRef = useRef(false);
   const withChosenBarangay = (loc: GeoLocation): GeoLocation => {
     const b = chosenBarangayRef.current;
     return b ? { ...loc, barangay: b.name, barangayId: b.id } : loc;
   };
-  const confirmPromptedRef = useRef(false);
 
   const stopWatching = () => {
     stopWatchRef.current?.();
@@ -100,7 +123,6 @@ export default function CitizenReportScreen() {
     gotFixRef.current = false;
     pickedManuallyRef.current = false;
     lockedRef.current = false;
-    confirmPromptedRef.current = false;
     setGeoStatus('detecting');
 
     // After 15s without a fix, offer to search for the location by name instead.
@@ -112,7 +134,6 @@ export default function CitizenReportScreen() {
         [
           { text: 'Keep waiting', style: 'cancel' },
           { text: 'Search location', onPress: () => setShowSearch(true) },
-          { text: 'Pin on map', onPress: () => setPinPicker({ reason: 'GPS is not available yet.' }) },
         ],
       );
     }, 15000);
@@ -129,36 +150,11 @@ export default function CitizenReportScreen() {
         if (pickedManuallyRef.current || lockedRef.current) return;
         setLocation(withChosenBarangay(fix));
         setGeoStatus('found');
-        // First real fix: ask the user to confirm it before anything else, and only
-        // offer the manual search if they say it's not where they are.
-        if (!confirmPromptedRef.current) {
-          confirmPromptedRef.current = true;
-          Alert.alert(
-            'Confirm your location',
-            `${loc.address ?? 'Your detected location'}
-
-Barangay: ${loc.barangay ?? 'Unknown'}
-
-Is this where you are?`,
-            [
-              { text: 'No, pin it on the map', style: 'cancel', onPress: () => setPinPicker({}) },
-              { text: "Yes, that's right" },
-            ],
-            { cancelable: false },
-          );
-        }
       });
     } catch {
       applyGpsFailureFallback();
     }
   };
-
-  useEffect(() => {
-    if (!pendingSubmitRef.current || location?.source !== 'pin') return;
-    pendingSubmitRef.current = false;
-    handleSubmit();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location]);
 
   useEffect(() => {
     startWatching();
@@ -171,6 +167,10 @@ Is this where you are?`,
   }, []);
 
   const handleCamera = async () => {
+    if (photoUris.length >= MAX_PHOTOS) {
+      Alert.alert('Photo limit reached', `You can add up to ${MAX_PHOTOS} photos. Remove one to take another.`);
+      return;
+    }
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
       Alert.alert('Permission required', 'Camera permission is needed to capture waste photos.');
@@ -200,10 +200,10 @@ Is this where you are?`,
           [{ resize: { width: 1280 } }],
           { compress: 0.7, format: SaveFormat.JPEG },
         );
-        setPhotoUri(resized.uri);
+        addPhoto(resized.uri);
       } catch (e) {
         console.warn('[Report] Photo downscale failed, using original capture:', e);
-        setPhotoUri(result.assets[0].uri);
+        addPhoto(result.assets[0].uri);
       }
     }
   };
@@ -213,90 +213,49 @@ Is this where you are?`,
     if (!photoUri) { Alert.alert('Photo required', 'Please capture a photo first.'); return; }
     if (!location) { Alert.alert('Location needed', 'Waiting for GPS location...'); return; }
     if (!user) return;
-    if (needsPin(location) && !pinCheckedRef.current) {
-      // The crew is sent to this point, so a barangay centre can't be sent as the spot.
-      if (isApproximate(location)) {
-        Alert.alert(
-          'Pin the exact spot',
-          'GPS could not find your position, so the report is only at the centre of the barangay. Put the pin on the waste so the cleanup crew finds it.',
-          [{ text: 'Cancel', style: 'cancel' }, { text: 'Pin on map', onPress: () => setPinPicker({ then: 'submit' }) }],
-        );
-        return;
-      }
-      Alert.alert(
-        'Check the exact spot',
-        location.source === 'search'
-          ? 'A search result is the general place, not the waste itself. Put the pin on the waste so the cleanup crew goes to the right spot.'
-          : `GPS is only accurate to about ${Math.round(location.accuracy ?? 0)} m right now. Put the pin on the waste so the cleanup crew goes to the right spot.`,
-        [
-          { text: 'Send as is', onPress: () => { pinCheckedRef.current = true; handleSubmit(); } },
-          { text: 'Pin on map', onPress: () => setPinPicker({ then: 'submit' }) },
-        ],
-      );
-      return;
-    }
-    pinCheckedRef.current = false;
-
     const userName = `${user.firstName} ${user.lastName}`;
     setProcessing(true);
     setAiStep(0);
 
-    // ── No connection: keep the report on the phone and send it later ──────
-    const saveOffline = async () => {
-      try {
-        await enqueueReport({
-          userId: user.uid, userRole: user.role, userName, photoUri, location, notes, waterContext, concernType, incidentDate,
-        });
-        Alert.alert(
-          t('report.offlineSavedTitle'),
-          t('report.offlineSavedBody'),
-          [{ text: 'OK', onPress: () => navigation.goBack() }],
-        );
-      } catch (e) {
-        console.error('[Submit] Could not save report offline:', e);
-        Alert.alert(t('report.failedTitle'), t('report.offlineSaveFailed'));
-      }
-    };
+    // Reports are sent right away; without a connection nothing is saved, and the photo and
+    // details stay on screen so the reporter can try again once connected.
+    // Let the photo check finish first, so two analyses never share the phone's GPU.
+    await photoCheckRef.current?.catch(() => undefined);
+
     if (!(await isOnline())) {
       setProcessing(false);
-      await saveOffline();
+      Alert.alert(t('report.noInternetTitle'), t('report.noInternetBody'));
       return;
     }
 
-    const stepInterval = setInterval(() => {
-      setAiStep((s) => Math.min(s + 1, AI_STEPS.length - 1));
-    }, 600);
-
-    // ── STEP 1: Create Firestore document (CRITICAL) ───────────────────────
+    // ── STEP 1: Upload the photo and create the report (CRITICAL) ──────────
     let reportId: string;
     let reportNumber: string;
+    let photoURLs: string[] | undefined;
     try {
       const result = await createReport(
         user.uid, user.role, userName, photoUri, location, notes, undefined, location.barangayId, location.barangay,
-        { concernType, incidentDate, fromCheckpointId: params?.fromCheckpointId },
+        { concernType, incidentDate, fromCheckpointId: params?.fromCheckpointId, extraPhotoUris: photoUris.slice(1) },
       );
       reportId = result.reportId;
       reportNumber = result.reportNumber;
+      photoURLs = result.photoURLs;
     } catch (criticalErr) {
-      clearInterval(stepInterval);
       setProcessing(false);
-      console.error('[Submit] CRITICAL — Firestore document creation failed:', criticalErr);
-      Alert.alert(t('report.failedTitle'), t('report.failedBody'), [
-        { text: t('common.cancel'), style: 'cancel' },
-        { text: t('report.saveOnPhone'), onPress: () => { saveOffline(); } },
-      ]);
+      console.error('[Submit] CRITICAL — photo upload or report creation failed:', criticalErr);
+      Alert.alert(t('report.failedTitle'), t('report.failedBody'));
       return;
     }
 
     // ── STEP 2: AI analysis, duplicate check, alerts (all non-critical) ────
+    setAiStep(1);
     // The reporter can stop waiting at any time ("Skip analysis").
     const skip = new Promise<void>((resolve) => { skipAnalysisRef.current = resolve; });
     const { ai, aiIssue, proximity } = await analyzeAndSaveReport({
-      reportId, reportNumber, userId: user.uid, location, photoUri, waterContext, skip, concernType,
+      reportId, reportNumber, userId: user.uid, location, photoUri, waterContext: 'unknown', skip, concernType,
     });
     skipAnalysisRef.current = null;
 
-    clearInterval(stepInterval);
     setAiStep(AI_STEPS.length);
     setProcessing(false);
 
@@ -309,7 +268,8 @@ Is this where you are?`,
       userName,
       location,
       notes,
-      photoURL: ai.processedImageURL ?? photoUri,
+      photoURL: ai.processedImageURL ?? photoURLs?.[0] ?? photoUri,
+      ...(photoURLs && photoURLs.length > 1 ? { photoURLs } : {}),
       status: 'pending' as const,
       severity: ai.severityLevel,
       aiAnalysis: ai,
@@ -341,7 +301,6 @@ Is this where you are?`,
 
   const refreshLocation = () => {
     chosenBarangayRef.current = null;
-    pinCheckedRef.current = false;
     setLocation(null);
     startWatching();
   };
@@ -372,27 +331,11 @@ Is this where you are?`,
     else if (location) setLocation(withChosenBarangay(location));
   };
 
-  // The reporter placed the pin: this exact point is the report location (and the crew's destination).
-  const applyPin = (loc: GeoLocation) => {
-    const then = pinPicker?.then;
-    setPinPicker(null);
-    pickedManuallyRef.current = true;
-    lockedRef.current = true;
-    // A barangay chosen only because GPS failed gives way to the pinned spot's own barangay.
-    if (isApproximate(location)) chosenBarangayRef.current = null;
-    setLocation(withChosenBarangay(loc));
-    setGeoStatus('found');
-    if (then === 'submit') pendingSubmitRef.current = true;
-  };
-
   const applyGpsFailureFallback = () => {
     const registered = CEBU_BARANGAYS.find((b) => b.id === user?.barangayId);
     if (registered) applyBarangay(registered);
     else setGeoStatus('error');
   };
-
-  const home = CEBU_BARANGAYS.find((b) => b.id === user?.barangayId) ?? CEBU_BARANGAYS[0];
-  const homeCentre = home ? { latitude: home.lat, longitude: home.lng } : null;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -418,7 +361,10 @@ Is this where you are?`,
             <Text style={styles.liveBadgeText}>{t('report.liveOnly')}</Text>
           </View>
           {photoUri ? (
-            <Image source={{ uri: photoUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            <>
+              <Image source={{ uri: photoUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              <View style={styles.mainTag}><Text style={styles.mainTagText}>Main photo · AI analyzes this one</Text></View>
+            </>
           ) : (
             <View style={styles.cameraInner}>
               <CameraIcon color="rgba(255,255,255,0.5)" size={36} />
@@ -427,6 +373,52 @@ Is this where you are?`,
             </View>
           )}
         </TouchableOpacity>
+
+        {/* More angles of the same waste: thumbnails, remove, and add another live capture */}
+        {photoUris.length > 0 && (
+          <View style={styles.thumbRow}>
+            {photoUris.map((uri, i) => (
+              <View key={uri} style={styles.thumbWrap}>
+                <Image source={{ uri }} style={styles.thumb} />
+                <TouchableOpacity
+                  style={styles.thumbRemove}
+                  onPress={() => removePhoto(i)}
+                  accessibilityLabel={`Remove photo ${i + 1}`}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text style={styles.thumbRemoveText}>×</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+            {photoUris.length < MAX_PHOTOS && (
+              <TouchableOpacity style={[styles.thumb, styles.thumbAdd]} onPress={handleCamera} accessibilityLabel="Take another photo">
+                <CameraIcon color={colors.tealDark} size={18} />
+                <Text style={styles.thumbAddText}>Add photo</Text>
+              </TouchableOpacity>
+            )}
+            <Text style={styles.thumbCount}>{photoUris.length}/{MAX_PHOTOS}</Text>
+          </View>
+        )}
+
+        {checkingPhoto && photoUris.length > 0 && (
+          <Text style={styles.checkingText}>Checking the photo…</Text>
+        )}
+        {suggestMore && (
+          <View style={styles.tipCard}>
+            <Text style={styles.tipTitle}>📸 {frameKinds.length} kinds of waste in this photo</Text>
+            <Text style={styles.tipBody}>
+              The AI spotted {listKinds(frameKinds)}. Add a close-up photo of each so officials can see them clearly.
+            </Text>
+            <View style={styles.tipButtons}>
+              <TouchableOpacity style={styles.tipAdd} onPress={handleCamera} accessibilityLabel="Add a close-up photo">
+                <Text style={styles.tipAddText}>Add photo ({photoUris.length}/{Math.min(frameKinds.length, MAX_PHOTOS)})</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.tipSkip} onPress={() => setTipDismissed(true)}>
+                <Text style={styles.tipSkipText}>Not now</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
         {/* Anti-fake notice */}
         <View style={styles.antiFake}>
@@ -438,45 +430,7 @@ Is this where you are?`,
           </Text>
         </View>
 
-        {/* AI feature chips */}
-        <View style={styles.featureRow}>
-          <View style={styles.featureChip}>
-            <CheckIcon color={colors.teal} size={14} />
-            <View>
-              <Text style={styles.featureTitle}>{t('report.featClass')}</Text>
-              <Text style={styles.featureSub}>{t('report.featClassSub')}</Text>
-            </View>
-          </View>
-          <View style={styles.featureChip}>
-            <Svg width={14} height={14} viewBox="0 0 16 16" fill="none">
-              <Path d="M2 10c2-2 4-2 6 0s4 2 6 0M2 6c2-2 4-2 6 0s4 2 6 0" stroke={colors.blueText} strokeWidth="1.8" strokeLinecap="round" />
-            </Svg>
-            <View>
-              <Text style={styles.featureTitle}>{t('report.featRisk')}</Text>
-              <Text style={styles.featureSub}>{t('report.featRiskSub')}</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Where is the waste? — the AI's water check uses this, and it beats a guess */}
         <View style={styles.formCard}>
-          <Text style={styles.formLabel}>{t('report.where')}</Text>
-          <View style={styles.contextRow}>
-            {WATER_CONTEXT_OPTIONS.map((o) => {
-              const on = waterContext === o;
-              return (
-                <TouchableOpacity
-                  key={o}
-                  style={[styles.contextChip, on && styles.contextChipOn]}
-                  onPress={() => setWaterContext(o)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: on }}
-                >
-                  <Text style={[styles.contextChipText, on && styles.contextChipTextOn]}>{t(`ctx.${o}` as StringKey)}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
           <Text style={styles.formLabel}>{t('report.concern')}</Text>
           <View style={styles.contextRow}>
             {CONCERNS.map((c) => {
@@ -533,7 +487,7 @@ Is this where you are?`,
             <Text style={styles.geoCardTitle}>📍 {t('report.gpsTitle')}</Text>
             <View style={[styles.geoBadge, geoStatus === 'found' ? styles.geoBadgeOk : styles.geoBadgePending]}>
               <Text style={[styles.geoBadgeText, geoStatus === 'found' && styles.geoBadgeTextOk]}>
-                {location?.source === 'pin' ? '✓ Pinned on map' : geoStatus === 'found' ? `✓ ${t('report.gpsVerified')}` : t(geoStatus === 'detecting' ? 'report.gpsLocating' : geoStatus === 'manual' ? 'report.gpsManual' : 'report.gpsNone')}
+                {geoStatus === 'found' ? `✓ ${t('report.gpsVerified')}` : t(geoStatus === 'detecting' ? 'report.gpsLocating' : geoStatus === 'manual' ? 'report.gpsManual' : 'report.gpsNone')}
               </Text>
             </View>
           </View>
@@ -580,22 +534,11 @@ Is this where you are?`,
           </View>
 
           {!!location && (
-            <Text style={[styles.geoHint, needsPin(location) && { color: colors.amberText }]}>
+            <Text style={styles.geoHint}>
               {precisionLabel(location)}
               {lockedRef.current && location.source === 'gps' ? ' · saved where the photo was taken' : ''}
             </Text>
           )}
-          <TouchableOpacity
-            style={[styles.chooseBrgyBtn, { marginTop: 8 }]}
-            onPress={() => setPinPicker({})}
-            activeOpacity={0.85}
-            accessibilityLabel="Place or adjust the pin on the exact spot of the waste"
-          >
-            <Text style={styles.chooseBrgyText}>
-              {location?.source === 'pin' ? '📍 Adjust the pin' : '📍 Pin the exact spot on the map'}
-            </Text>
-          </TouchableOpacity>
-
           {geoStatus !== 'found' && (
             <TouchableOpacity style={styles.searchLocationBtn} onPress={() => setShowSearch(true)}>
               <Text style={styles.searchLocationText}>🔍 {t('report.searchLocation')}</Text>
@@ -668,18 +611,8 @@ Is this where you are?`,
           const picked: GeoLocation = { ...loc, source: 'search' };
           setLocation(withChosenBarangay(picked));
           setGeoStatus('manual');
-          // A search finds the street or landmark; let the reporter put the pin on the waste itself.
           setShowSearch(false);
-          setTimeout(() => setPinPicker({ reason: 'Found the place.' }), 350);
         }}
-      />
-      <PinLocationModal
-        visible={!!pinPicker}
-        start={location ?? gpsFix ?? homeCentre}
-        gps={gpsFix}
-        reason={pinPicker?.reason}
-        onClose={() => { setPinPicker(null); pendingSubmitRef.current = false; }}
-        onConfirm={applyPin}
       />
       <BarangayPickerSheet
         visible={pickingBarangay}
@@ -731,20 +664,34 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   cameraInner: { alignItems: 'center', gap: 4, zIndex: 1 },
   cameraTip: { fontSize: 11, color: 'rgba(255,255,255,0.5)', marginTop: 6 },
   cameraHint: { color: 'rgba(255,255,255,0.75)', textAlign: 'center', paddingHorizontal: 24 },
+  mainTag: { position: 'absolute', bottom: 8, left: 8, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  mainTagText: { fontSize: 10, fontWeight: '600', color: '#fff' },
+  thumbRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  thumbWrap: { position: 'relative' },
+  thumb: { width: 64, height: 64, borderRadius: 10, backgroundColor: Colors.border },
+  thumbRemove: {
+    position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: 11,
+    backgroundColor: Colors.red, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: Colors.white,
+  },
+  thumbRemoveText: { color: '#fff', fontSize: 14, fontWeight: '700', lineHeight: 16 },
+  thumbAdd: { alignItems: 'center', justifyContent: 'center', gap: 2, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.teal, backgroundColor: Colors.tealLight },
+  thumbAddText: { fontSize: 10, fontWeight: '700', color: Colors.tealDark },
+  thumbCount: { fontSize: 11, color: Colors.textMuted, marginLeft: 'auto' },
+  checkingText: { fontSize: 11, color: Colors.textMuted, marginTop: -6 },
+  tipCard: { backgroundColor: Colors.blueBg, borderRadius: 12, padding: 12, gap: 6, borderWidth: 0.5, borderColor: Colors.blue },
+  tipTitle: { fontSize: 13, fontWeight: '700', color: Colors.blueText },
+  tipBody: { fontSize: 12, color: Colors.blueText, lineHeight: 17 },
+  tipButtons: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  tipAdd: { backgroundColor: Colors.blueText, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  tipAddText: { fontSize: 12, fontWeight: '700', color: '#fff' },
+  tipSkip: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  tipSkipText: { fontSize: 12, fontWeight: '600', color: Colors.blueText },
   antiFake: {
     flexDirection: 'row', gap: 8, alignItems: 'flex-start',
     backgroundColor: Colors.greenBg, borderRadius: 10, padding: 9,
     borderWidth: 0.5, borderColor: 'rgba(99,153,34,0.25)',
   },
   antiFakeText: { flex: 1, fontSize: 10, color: Colors.greenText, lineHeight: 15 },
-  featureRow: { flexDirection: 'row', gap: 6 },
-  featureChip: {
-    flex: 1, backgroundColor: Colors.white, borderRadius: 16, padding: 12,
-    flexDirection: 'row', gap: 7, alignItems: 'flex-start',
-    shadowColor: Colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 1,
-  },
-  featureTitle: { fontSize: 10, fontWeight: '500', color: Colors.textPrimary },
-  featureSub: { fontSize: 9, color: Colors.textMuted, marginTop: 2 },
   geoCard: {
     backgroundColor: Colors.white, borderRadius: 16, padding: 16, gap: 8,
     shadowColor: Colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 1,

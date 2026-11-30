@@ -8,14 +8,12 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../../hooks/useTheme';
 import { useAppSettings } from '../../services/appSettings';
 import { ThemeColors } from '../../constants/theme';
-import { ActivityLog, AdminTabParamList, CleanupTask, CrewTracking, RootStackParamList, SeverityLevel } from '../../types';
+import { ActivityLog, AdminTabParamList, CleanupTask, RootStackParamList, SeverityLevel } from '../../types';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { fetchAllReports } from '../../store/reportsSlice';
 import { MapPreview } from '../../components/common/MapPreview';
 import { BellIcon } from '../../components/common/TabIcons';
 import { ActionGrid, AlertStrip, Card, EmptyNote, ListRow, ScreenHeader, SectionHead, StatStrip, greetingFor } from '../../components/ui/Kit';
-import { subscribeActiveTrips } from '../../services/crewTrackingService';
-import { formatEta } from '../../services/routeMath';
 import { subscribeToBarangayTasks } from '../../services/cleanupTaskService';
 import { backfillCleanupPhotos, reportsMissingCleanupPhotos } from '../../services/crewService';
 import { subscribeToBarangayActivity } from '../../services/activityLogService';
@@ -39,7 +37,6 @@ export default function AdminDashboardScreen() {
   const { features } = useAppSettings();
   const { reports, loading } = useAppSelector((s) => s.reports);
   const user = useAppSelector((s) => s.auth.user);
-  const [trips, setTrips] = useState<CrewTracking[]>([]);
   const [tasks, setTasks] = useState<CleanupTask[]>([]);
   const [activity, setActivity] = useState<ActivityLog[]>([]);
   // Today's waterway checkpoints (statuses refresh every minute).
@@ -48,7 +45,6 @@ export default function AdminDashboardScreen() {
   const barangayId = user?.barangayId;
   const load = useCallback(() => dispatch(fetchAllReports(barangayId)), [dispatch, barangayId]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => subscribeActiveTrips({ role: 'admin', barangayId }, setTrips), [barangayId]);
   useEffect(() => (barangayId ? subscribeToBarangayTasks(barangayId, setTasks, () => setTasks([])) : undefined), [barangayId]);
   useEffect(() => (barangayId ? subscribeToBarangayActivity(barangayId, setActivity, 8) : undefined), [barangayId]);
 
@@ -184,16 +180,6 @@ export default function AdminDashboardScreen() {
             color={colors.redText}
             bg={colors.redBg}
             onPress={() => tabNav.navigate('AdminHistory')}
-          />
-        )}
-        {trips.length > 0 && (
-          <AlertStrip
-            icon="🚚"
-            title={`${trips.length} crew${trips.length === 1 ? '' : 's'} on the way`}
-            sub={trips.slice(0, 2).map((t) => `${t.crewName} · ${formatEta(t.etaSeconds)}`).join('  ·  ')}
-            color={colors.tealDark}
-            bg={colors.tealLight}
-            onPress={features.mapView ? () => navigation.navigate('Map', {}) : undefined}
           />
         )}
 

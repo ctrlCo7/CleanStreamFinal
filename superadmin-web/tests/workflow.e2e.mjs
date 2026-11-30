@@ -256,16 +256,6 @@ await check('the crew cannot finish it without an after photo', assertFails(upda
 })));
 await check('the crew accepts the task (respondToTask)', assertSucceeds(updateDoc(doc(crew, 'cleanupTasks', T), { status: 'accepted', updatedAt: serverTimestamp() })));
 await check('the crew tells the official they accepted', assertSucceeds(note(crew, 'crew', 'official', 'task_updated', { taskId: T, reportId: R })));
-// The task screens start listening before the trip exists; that read must not be refused, or
-// the listener closes and the screen never sees the trip (found in the emulator run).
-await check('the crew can listen for the trip before it starts', assertSucceeds(getDoc(doc(crew, 'crewTracking', T))));
-await check('the official can listen for the trip before it starts', assertSucceeds(getDoc(doc(official, 'crewTracking', T))));
-await check('the crew shares its trip on the way (live tracking)', assertSucceeds(setDoc(doc(crew, 'crewTracking', T), {
-  taskId: T, reportId: R, crewId: 'crew', crewName: 'crew QA', barangayId: B, reporterUserId: 'citizen', status: 'en_route',
-  latitude: 10.37, longitude: 123.91, updatedAt: serverTimestamp(),
-})));
-await check('the reporter can follow the truck', assertSucceeds(getDoc(doc(citizen, 'crewTracking', T))));
-await check('another resident cannot follow the truck', assertFails(getDoc(doc(citizen2, 'crewTracking', T))));
 await check('the crew adds a before photo', assertSucceeds(updateDoc(doc(crew, 'cleanupTasks', T), {
   beforePhotoURLs: ['https://res.cloudinary.com/x/cleanupTasks/qa/before_0.jpg'], updatedAt: serverTimestamp(),
 })));

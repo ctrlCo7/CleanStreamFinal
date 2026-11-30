@@ -114,7 +114,7 @@ export function EditProfileSheet({ visible, onClose }: { visible: boolean; onClo
 
 const CATEGORY_INFO: Record<NotificationCategory, { label: string; hint: string }> = {
   reports: { label: 'Report updates', hint: 'When a report is verified, assigned, cleaned up or rejected' },
-  tasks: { label: 'Cleanup tasks', hint: 'New tasks, crew replies, and the crew on its way' },
+  tasks: { label: 'Cleanup tasks', hint: 'New tasks and crew replies' },
   alerts: { label: 'Urgent alerts', hint: 'Critical and high severity reports, checkpoint submissions' },
   community: { label: 'Events and announcements', hint: 'Volunteer cleanups and barangay announcements' },
   messages: { label: 'Messages', hint: 'New chat messages' },

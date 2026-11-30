@@ -19,7 +19,6 @@ import { withTimeout } from '../utils/async';
 import { uploadToCloudinary } from './cloudinaryService';
 import { NearbyCandidate, ProximityResult, findProximity, isApproximateAddress } from './reportProximity';
 import { reportSeverity } from '../utils/mapUtils';
-import { queuePhotoRetry } from './photoRetry';
 import {
   WasteReport,
   ConcernType,
@@ -75,8 +74,12 @@ const generateReportNumber = (userName: string): string => {
 
 // ─── Storage helpers ──────────────────────────────────────────────────────────
 
-export const uploadReportPhoto = async (uri: string, reportId: string): Promise<string> =>
-  uploadToCloudinary(uri, `reports/${reportId}`, 'photo.jpg');
+export const uploadReportPhoto = async (uri: string, reportId: string, index = 0): Promise<string> =>
+  uploadToCloudinary(uri, `reports/${reportId}`, index === 0 ? 'photo.jpg' : `photo_${index + 1}.jpg`);
+
+/** A report's photos, main photo first (older reports have only `photoURL`). */
+export const reportPhotos = (r: { photoURL?: string; photoURLs?: string[] }): string[] =>
+  r.photoURLs?.length ? r.photoURLs : r.photoURL ? [r.photoURL] : [];
 
 export const uploadReportThumbnail = async (uri: string, reportId: string): Promise<string> =>
   uploadToCloudinary(uri, `reports/${reportId}`, 'thumbnail.jpg');
@@ -97,10 +100,12 @@ export const createReport = async (
   // and the time the photo was really taken.
   opts?: {
     reportId?: string; capturedAt?: string; concernType?: ConcernType; incidentDate?: string; fromCheckpointId?: string;
-    /** Already uploaded (offline queue): saved with the report, no background upload. */
+    /** Already uploaded: saved with the report as is. */
     photoURL?: string;
+    /** More live captures of the same waste, uploaded with the main photo. */
+    extraPhotoUris?: string[];
   },
-): Promise<{ reportId: string; reportNumber: string }> => {
+): Promise<{ reportId: string; reportNumber: string; photoURLs?: string[] }> => {
   if (opts?.reportId) {
     // A retry of an upload that already went through must not make a second report. When the
     // report doesn't exist yet, rules deployed before the `resource == null` read rule refuse
@@ -128,6 +133,15 @@ export const createReport = async (
   // Client-generated ID + setDoc (instead of addDoc) so a stalled server ack
   // can't block us from knowing the report's ID.
   const docRef = opts?.reportId ? doc(db, 'reports', opts.reportId) : doc(collection(db, 'reports'));
+
+  // The photos go up first: a report is only created once all its photos are stored, so it
+  // never points at a missing photo. If an upload fails, nothing is saved and the reporter retries.
+  const extras = opts?.extraPhotoUris ?? [];
+  const [photoURL, ...extraURLs] = await withTimeout(Promise.all([
+    opts?.photoURL ?? uploadReportPhoto(photoUri, docRef.id, 0),
+    ...extras.map((uri, i) => uploadReportPhoto(uri, docRef.id, i + 1)),
+  ]), 60000 + extras.length * 30000, 'Photo upload');
+
   const writePromise = setDoc(docRef, {
     reportNumber,
     userId,
@@ -149,7 +163,8 @@ export const createReport = async (
     ...(opts?.concernType ? { concernType: opts.concernType } : {}),
     ...(opts?.incidentDate ? { incidentDate: opts.incidentDate } : {}),
     ...(opts?.fromCheckpointId ? { fromCheckpointId: opts.fromCheckpointId } : {}),
-    ...(opts?.photoURL ? { photoURL: opts.photoURL } : {}),
+    photoURL,
+    ...(extraURLs.length ? { photoURLs: [photoURL, ...extraURLs] } : {}),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -165,28 +180,7 @@ export const createReport = async (
     writePromise.catch((err) => console.error('[Report] Queued write ultimately failed:', err));
   }
 
-  // The offline queue uploads the photo first and passes its URL: nothing more to do.
-  if (opts?.photoURL) return { reportId: docRef.id, reportNumber };
-
-  // ── NON-CRITICAL: upload photo (runs in the background so AI analysis and
-  // navigation don't wait on the network round trip) ─────────────────────────
-  uploadReportPhoto(photoUri, docRef.id)
-    .then(async (photoURL) => {
-      await updateDoc(docRef, { photoURL });
-      if (__DEV__) console.log('[Report] Photo uploaded successfully:', photoURL);
-    })
-    .catch(async (uploadErr) => {
-      console.error('[Report] Photo upload failed, keeping it to retry:', uploadErr);
-      // Never point the report at a file on this phone (no one else could see it, and it
-      // can be cleared): keep a safe copy, upload it again on the next sync, and mark the
-      // report so officials see "photo uploading".
-      await queuePhotoRetry(docRef.id, photoUri).catch((e) => console.error('[Report] Could not keep the photo for retry:', e));
-      await updateDoc(docRef, { photoPending: true }).catch((e) =>
-        console.warn('[Report] Could not mark the photo as pending:', e),
-      );
-    });
-
-  return { reportId: docRef.id, reportNumber };
+  return { reportId: docRef.id, reportNumber, photoURLs: [photoURL, ...extraURLs] };
 };
 
 // ─── Update with AI ───────────────────────────────────────────────────────────

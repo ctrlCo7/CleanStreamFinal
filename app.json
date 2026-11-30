@@ -14,8 +14,7 @@
       },
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "CleanStream uses your location to show nearby waste reports on the map and to tag new reports accurately.",
-        "ITSAppUsesNonExemptEncryption": false,
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "CleanStream shares a cleanup crew leader’s location with the barangay and the resident who reported the waste while the crew drives to a cleanup site, even when the app is closed. Sharing stops on arrival."
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -38,10 +37,7 @@
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.SCHEDULE_EXACT_ALARM",
-        "android.permission.USE_EXACT_ALARM",
-        "android.permission.ACCESS_BACKGROUND_LOCATION",
-        "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_LOCATION"
+        "android.permission.USE_EXACT_ALARM"
       ]
     },
     "web": {
@@ -73,10 +69,9 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "CleanStream uses your location to show nearby waste reports on the map and to tag new reports accurately.",
-          "locationAlwaysAndWhenInUsePermission": "CleanStream shares a cleanup crew leader’s location with the barangay and the resident who reported the waste while the crew drives to a cleanup site, even when the app is closed. Sharing stops on arrival.",
-          "isAndroidBackgroundLocationEnabled": true,
-          "isAndroidForegroundServiceEnabled": true,
-          "isIosBackgroundLocationEnabled": true
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false,
+          "isIosBackgroundLocationEnabled": false
         }
       ],
       [

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { subscribeToMapReports, subscribeToMyReports } from '../services/reportsService';
 import { useAppSelector } from '../store/hooks';
 import { WasteReport } from '../types';
-import { countBySeverity, reportSeverity, SeverityCount, ZERO_COUNTS } from '../utils/mapUtils';
+import { countBySeverity, isMappablePosition, reportSeverity, SeverityCount, ZERO_COUNTS } from '../utils/mapUtils';
 
 export interface UseMapReportsResult {
   reports: WasteReport[];
@@ -11,7 +11,7 @@ export interface UseMapReportsResult {
   total: number;
   /** Why the reports couldn't be loaded, in plain words (shown on the map). */
   error: string | null;
-  /** Reports received that aren't on the map (cleaned up, or without a GPS position). */
+  /** Reports received that aren't on the map (cleaned up, or without a usable position). */
   hiddenCount: number;
 }
 
@@ -66,10 +66,8 @@ export function useMapReports(): UseMapReportsResult {
           (r) =>
             // Cleaned up and confirmed: off the map.
             r.status !== 'completed' &&
-            typeof r.location?.latitude === 'number' &&
-            typeof r.location?.longitude === 'number' &&
-            !isNaN(r.location.latitude) &&
-            !isNaN(r.location.longitude),
+            // A real position in the Philippines: one broken position must not blank the map.
+            isMappablePosition(r.location?.latitude, r.location?.longitude),
         )
         .map((r) => {
           const severity = reportSeverity(r);

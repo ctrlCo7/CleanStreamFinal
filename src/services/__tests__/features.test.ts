@@ -4,7 +4,6 @@ import { rainOutlookFrom } from '../weatherService';
 import { distanceM, findProximity, isApproximateAddress } from '../reportProximity';
 import { compareCleanup, mergeSummaries, summarizeAnalysis } from '../cleanupComparison';
 import { assessWaterway } from '../waterwayAssessment';
-import { AI_TEXT, STRINGS, translate, translateAiText } from '../../i18n/strings';
 
 // ─── Rain forecast ─────────────────────────────────────────────────────────────
 
@@ -105,43 +104,6 @@ describe('cleanup comparison', () => {
     expect(mergeSummaries(s(7), s(3)).objectCount).toBe(7);
     expect(mergeSummaries(s(9, 'report'), s(3)).objectCount).toBe(3);
     expect(summarizeAnalysis({ detectedObjects: [{}, {}], severityScore: 40 } as AIAnalysisResult).objectCount).toBe(2);
-  });
-});
-
-// ─── Translations ──────────────────────────────────────────────────────────────
-
-describe('translations', () => {
-  const en = STRINGS.en as Record<string, string>;
-  const placeholders = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
-
-  it('only translates keys that exist in English, with the same placeholders', () => {
-    for (const lang of ['fil', 'ceb'] as const) {
-      for (const [key, text] of Object.entries(STRINGS[lang])) {
-        expect(en[key], `${lang}:${key} has no English`).toBeDefined();
-        expect(placeholders(text!), `${lang}:${key}`).toBe(placeholders(en[key]));
-      }
-    }
-  });
-  it('covers every resident string in Filipino and Cebuano', () => {
-    for (const lang of ['fil', 'ceb'] as const) {
-      const missing = Object.keys(en).filter((k) => !(k in STRINGS[lang]) && !k.startsWith('common.ok'));
-      expect(missing, `${lang} missing`).toEqual([]);
-    }
-  });
-  it('translates every sentence the waterway AI can produce', () => {
-    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'waterwayAssessment.ts'), 'utf8') as string;
-    const sentences = [...src.matchAll(/(?:push|label:)\(?\s*'([A-Z][^']{6,})'/g)].map((m) => m[1]);
-    const extra = ['CRITICAL — Immediate dispatch required', 'HIGH — Schedule within 24 hours', 'MODERATE — Schedule within 48 hours', 'LOW — Routine cleanup schedule'];
-    for (const s of [...sentences, ...extra]) {
-      expect(AI_TEXT.fil[s], `fil: ${s}`).toBeDefined();
-      expect(AI_TEXT.ceb[s], `ceb: ${s}`).toBeDefined();
-    }
-    expect(sentences.length).toBeGreaterThan(30);
-  });
-  it('fills placeholders and falls back to English', () => {
-    expect(translate('fil', 'result.itemMany', { n: 4 })).toBe('4 bagay ang natukoy');
-    expect(translate('ceb', 'common.ok')).toBe('OK');
-    expect(translateAiText('ceb', 'Something new')).toBe('Something new');
   });
 });
 

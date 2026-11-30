@@ -1,21 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SvgXml } from 'react-native-svg';
-import { MAP_COLORS } from './mapColors';
-import { truckSvg } from './mapIconsHtml';
 
-export { TEARDROP_CSS, TRUCK_SVG, teardropPinHtml, truckSvg } from './mapIconsHtml';
-
-/**
- * The garbage truck marker, nose pointing up (north), so rotating it by the heading makes
- * it face the way it's driving, like the car in a ride-hailing app. Same drawing as the
- * WebView maps use (truckSvg).
- */
-export function TruckIcon({ size = 48, color = MAP_COLORS.truck }: { size?: number; color?: string }) {
-  const xml = useMemo(() => truckSvg(color), [color]);
-  return <SvgXml xml={xml} width={size} height={size} />;
-}
-
+export { TEARDROP_CSS, teardropPinHtml } from './mapIconsHtml';
 
 /**
  * For <Marker tracksViewChanges={...}>. Android draws a custom marker into a picture once and

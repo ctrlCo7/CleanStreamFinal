@@ -79,7 +79,7 @@ export default function BarangayVerifyReportsScreen({ navigation }: Props) {
               <Image source={{ uri: report.photoURL }} style={styles.thumb} />
             ) : (
               <View style={[styles.thumb, styles.thumbPlaceholder]}>
-                <Text style={{ fontSize: 12, color: colors.textHint }}>{report.photoPending ? 'Uploading…' : 'No photo'}</Text>
+                <Text style={{ fontSize: 12, color: colors.textHint }}>{'No photo'}</Text>
               </View>
             )}
             <View style={{ flex: 1, gap: 3 }}>

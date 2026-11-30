@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { WebView, WebViewMessageEvent } from './WebViewCompat';
 import { useTheme } from '../../hooks/useTheme';
-import { TRUCK_SVG, teardropPinHtml } from '../map/mapIconsHtml';
-import { glideJs, mapHead, mapInitJs, zoomForDelta } from '../map/openFreeMap';
+import { teardropPinHtml } from '../map/mapIconsHtml';
+import { mapHead, mapInitJs, zoomForDelta } from '../map/openFreeMap';
 
 export interface OsmMapRegion {
   latitude: number;
@@ -22,29 +22,18 @@ export interface OsmMarker {
   popupHtml?: string;
 }
 
-/** A cleanup truck on its way (officials' and Admin's map). */
-export interface OsmTruck {
-  id: string;
-  latitude: number;
-  longitude: number;
-  heading: number;
-  /** Road corners to drive through and how long to take (truckMotion.ts). */
-  via?: Array<{ latitude: number; longitude: number }>;
-  durationMs?: number;
-  /** Plain text shown when the truck is tapped. */
-  label: string;
-}
-
 /** A shaded circle on the map (e.g. a dumping hotspot). */
 export interface OsmArea { id: string; latitude: number; longitude: number; radiusM: number; color: string }
 
 interface OsmMapViewProps {
   region: OsmMapRegion;
   markers: OsmMarker[];
-  trucks?: OsmTruck[];
   areas?: OsmArea[];
   onMarkerPress?: (id: string) => void;
-  onTruckPress?: (id: string) => void;
+  /** Once set, the map frames this region (the first time only, so the user's panning sticks). */
+  fitRegion?: OsmMapRegion | null;
+  /** Development only: progress and errors from the map page, for an on-screen diagnostic. */
+  onDebug?: (text: string) => void;
   /** Pan/zoom/tap enabled. Set false for a static preview widget. */
   interactive?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -69,50 +58,36 @@ const buildHtml = (region: OsmMapRegion, interactive: boolean, dark: boolean): s
 <body><div id="map"></div>
 <script>
   ${mapInitJs({ dark, latitude: region.latitude, longitude: region.longitude, zoom: zoomForDelta(region.longitudeDelta), interactive })}
-  ${glideJs}
+
+  // Development diagnostics: page errors and pin counts go back to the app (shown in dev builds only).
+  window.onerror = function (msg) { csPost('err:' + msg); };
 
   // Report pins: added, moved or removed by id, so updates never reload the map.
   var pins = {};
   window.csSetMarkers = function (list) {
     var seen = {};
     list.forEach(function (m) {
-      seen[m.id] = true;
-      var p = pins[m.id];
-      if (!p || p.html !== m.html) {
-        if (p) p.marker.remove();
-        var el = document.createElement('div');
-        el.innerHTML = m.html;
-        var marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.longitude, m.latitude]);
-        if (m.popupHtml) marker.setPopup(new maplibregl.Popup({ offset: 36, maxWidth: '240px' }).setHTML(m.popupHtml));
-        else if (${interactive ? 'true' : 'false'}) el.addEventListener('click', function () { csPost('pin:' + m.id); });
-        marker.addTo(map);
-        pins[m.id] = { marker: marker, html: m.html };
-      } else {
-        p.marker.setLngLat([m.longitude, m.latitude]);
-      }
+      // Each pin on its own: one impossible position must never stop the others being drawn.
+      if (!(Math.abs(m.latitude) <= 90 && Math.abs(m.longitude) <= 180)) return;
+      try {
+        seen[m.id] = true;
+        var p = pins[m.id];
+        if (!p || p.html !== m.html) {
+          if (p) p.marker.remove();
+          var el = document.createElement('div');
+          el.innerHTML = m.html;
+          var marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.longitude, m.latitude]);
+          if (m.popupHtml) marker.setPopup(new maplibregl.Popup({ offset: 36, maxWidth: '240px' }).setHTML(m.popupHtml));
+          else if (${interactive ? 'true' : 'false'}) el.addEventListener('click', function () { csPost('pin:' + m.id); });
+          marker.addTo(map);
+          pins[m.id] = { marker: marker, html: m.html };
+        } else {
+          p.marker.setLngLat([m.longitude, m.latitude]);
+        }
+      } catch (e) { delete seen[m.id]; }
     });
     Object.keys(pins).forEach(function (id) { if (!seen[id]) { pins[id].marker.remove(); delete pins[id]; } });
-  };
-
-  // Trucks on the road: glide between GPS updates and face the way they drive.
-  var trucks = {};
-  window.csSetTrucks = function (list) {
-    var seen = {};
-    list.forEach(function (t) {
-      seen[t.id] = true;
-      var tr = trucks[t.id];
-      if (!tr) {
-        var el = document.createElement('div');
-        el.className = 'cs-truck';
-        el.innerHTML = ${JSON.stringify(TRUCK_SVG.replace(/\n/g, ''))};
-        el.title = t.label;
-        el.addEventListener('click', function () { csPost('truck:' + t.id); });
-        tr = trucks[t.id] = { marker: new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' })
-          .setLngLat([t.longitude, t.latitude]).addTo(map), state: {} };
-      }
-      csGlide(tr.marker, tr.state, t);
-    });
-    Object.keys(trucks).forEach(function (id) { if (!seen[id]) { trucks[id].marker.remove(); delete trucks[id]; } });
+    csPost('drawn:' + Object.keys(pins).length + '/' + list.length);
   };
 
   // Shaded circles (hotspots), drawn under the pins; re-added whenever a style loads.
@@ -136,8 +111,18 @@ const buildHtml = (region: OsmMapRegion, interactive: boolean, dark: boolean): s
     if (src) src.setData(areasData);
   };
 
+  // Frame a region (the reports) once the app asks.
+  window.csFitTo = function (r) {
+    try {
+      map.fitBounds([[r.longitude - r.longitudeDelta / 2, r.latitude - r.latitudeDelta / 2],
+        [r.longitude + r.longitudeDelta / 2, r.latitude + r.latitudeDelta / 2]], { padding: 30, maxZoom: 16, duration: 0 });
+    } catch (e) { /* keep the current view */ }
+  };
+
   window.csNavigate = function (id) { csPost('pin:' + id); };
-  // Ask the app for the pins and trucks now that the functions above exist.
+  // Say "ready" again once the map itself has loaded, in case the first message was missed.
+  map.on('load', function () { csPost('ready'); });
+  // Ask the app for the pins now that the functions above exist.
   csPost('ready');
 </script></body></html>`;
 
@@ -151,20 +136,18 @@ const toJs = (value: unknown) => JSON.stringify(value).replace(/\u2028/g, '\\u20
  * Needs no Google Play Services, API key or account.
  */
 export function OsmMapView({
-  region, markers, trucks = [], areas = [], onMarkerPress, onTruckPress, interactive = true, style,
+  region, markers, areas = [], onMarkerPress, fitRegion, onDebug, interactive = true, style,
 }: OsmMapViewProps) {
   const ref = useRef<WebView>(null);
   const { isDark } = useTheme();
   const [loaded, setLoaded] = useState(false);
-  // Built once per theme; pins and trucks are pushed in afterwards.
+  // Built once per theme; pins and areas are pushed in afterwards.
   const firstRegion = useRef(region).current;
   const html = useMemo(() => buildHtml(firstRegion, interactive, isDark), [firstRegion, interactive, isDark]);
   useEffect(() => setLoaded(false), [html]);
 
   const sendMarkers = () =>
     ref.current?.injectJavaScript(`window.csSetMarkers && window.csSetMarkers(${toJs(markersPayload(markers))}); true;`);
-  const sendTrucks = () =>
-    ref.current?.injectJavaScript(`window.csSetTrucks && window.csSetTrucks(${toJs(trucks)}); true;`);
 
   useEffect(() => {
     if (loaded) sendMarkers();
@@ -178,21 +161,31 @@ export function OsmMapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [areas, loaded]);
 
+  // Dev builds and Expo Go only: what the map page last reported, passed to onDebug.
+  const setDebug = (text: string) => { if (__DEV__) onDebug?.(text); };
+  const fitted = useRef(false);
+  const sendFit = () => {
+    if (!fitRegion || fitted.current) return;
+    fitted.current = true;
+    ref.current?.injectJavaScript(`window.csFitTo && window.csFitTo(${toJs(fitRegion)}); true;`);
+  };
   useEffect(() => {
-    if (loaded) sendTrucks();
+    if (loaded) sendFit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trucks, loaded]);
+  }, [fitRegion, loaded]);
 
   const handleMessage = (event: WebViewMessageEvent) => {
     const msg = event.nativeEvent.data;
     // The page is set up: send what it has (it may have missed earlier sends).
+    if (msg === 'ready') setDebug(`page ready, app sent ${markers.length} pins`);
+    else if (msg.startsWith('drawn:')) setDebug(`page drew ${msg.slice(6).replace('/', ' of ')} pins`);
+    else if (msg.startsWith('err:')) setDebug(`page error: ${msg.slice(4)}`);
     if (msg === 'ready') {
       setLoaded(true);
       sendMarkers();
-      sendTrucks();
       sendAreas();
+      sendFit();
     } else if (msg.startsWith('pin:')) onMarkerPress?.(msg.slice(4));
-    else if (msg.startsWith('truck:')) onTruckPress?.(msg.slice(6));
   };
 
   return (
@@ -204,6 +197,7 @@ export function OsmMapView({
         style={styles.webview}
         onMessage={handleMessage}
         onLoadEnd={() => setLoaded(true)}
+        onError={(e) => setDebug(`webview error: ${e.nativeEvent.description}`)}
         javaScriptEnabled
         domStorageEnabled
         scrollEnabled={false}

@@ -4,9 +4,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { ThemeColors } from '../../constants/theme';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { logout } from '../../store/authSlice';
-import { changeLanguage } from '../../store/languageSlice';
 import { useT } from '../../hooks/useT';
-import { LANG_NAMES, Lang } from '../../i18n/strings';
 import { BackIcon } from '../../components/common/TabIcons';
 import { useNavigation } from '@react-navigation/native';
 import { AppSettingsSheet, EditProfileSheet, NotificationSettingsSheet, PrivacySheet } from '../../components/profile/AccountSheets';
@@ -15,7 +13,7 @@ export default function CitizenProfileScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation();
   const { colors, isDark, setMode } = useTheme();
-  const { t, lang } = useT();
+  const { t } = useT();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [sheet, setSheet] = useState<'edit' | 'notifications' | 'privacy' | 'app' | null>(null);
   const { user } = useAppSelector((s) => s.auth);
@@ -118,37 +116,6 @@ export default function CitizenProfileScreen() {
               thumbColor="#fff"
             />
           </View>
-          {/* Language: label on one line, the three choices on their own line below. (A wrapping
-              row with a flex:1 label let the label collapse and the buttons overlap Dark mode.) */}
-          <View style={styles.langBlock}>
-            <View style={styles.langHead}>
-              <View style={[styles.infoIcon, { backgroundColor: colors.grayBg }]}>
-                <Text>🌐</Text>
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.langTitle}>{t('profile.language')}</Text>
-                <Text style={styles.langHint}>{t('profile.languageHint')}</Text>
-              </View>
-            </View>
-            <View style={styles.langChoices} accessibilityRole="radiogroup">
-              {(Object.keys(LANG_NAMES) as Lang[]).map((l) => (
-                <TouchableOpacity
-                  key={l}
-                  onPress={() => dispatch(changeLanguage(l))}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: lang === l }}
-                  style={[styles.langBtn, { backgroundColor: lang === l ? colors.teal : colors.grayBg }]}
-                >
-                  <Text
-                    style={[styles.langBtnText, { color: lang === l ? '#fff' : colors.textPrimary }]}
-                    numberOfLines={2}
-                  >
-                    {LANG_NAMES[l]}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
           {[
             { icon: '🔔', label: 'Notification preferences', sheet: 'notifications' as const },
             { icon: '🔒', label: 'Privacy & security', sheet: 'privacy' as const },
@@ -219,13 +186,6 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   achieveText: { fontSize: 10, fontWeight: '500' },
   settingsRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 0.5, borderBottomColor: Colors.border },
   settingsLabel: { flex: 1, fontSize: 13, color: Colors.textPrimary },
-  langBlock: { paddingVertical: 10, gap: 10, borderBottomWidth: 0.5, borderBottomColor: Colors.border },
-  langHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  langTitle: { fontSize: 13, color: Colors.textPrimary },
-  langHint: { fontSize: 11, color: Colors.textMuted, marginTop: 1 },
-  langChoices: { flexDirection: 'row', gap: 6 },
-  langBtn: { flex: 1, minHeight: 40, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  langBtnText: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
   editBtn: { borderRadius: 10, paddingVertical: 11, alignItems: 'center' },
   editBtnText: { fontSize: 13, fontWeight: '500' },
   logoutBtn: { borderWidth: 0.5, borderColor: Colors.borderMid, borderRadius: 10, paddingVertical: 11, alignItems: 'center' },

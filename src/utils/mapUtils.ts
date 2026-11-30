@@ -112,3 +112,40 @@ export function countBySeverity(
 }
 
 export const ORDERED_SEVERITIES: SeverityLevel[] = ['critical', 'high', 'moderate', 'low'];
+
+// ─── Where pins can go ─────────────────────────────────────────────────────────
+
+/** The Philippines, with a margin. A report outside it has a broken or test position. */
+const PH_BOUNDS = { minLat: 4, maxLat: 22, minLng: 116, maxLng: 128 };
+
+/**
+ * Whether a report's position can be shown on the map: real numbers, a possible place on Earth
+ * and inside the Philippines. One impossible position (e.g. latitude and longitude swapped)
+ * makes the OpenStreetMap map stop drawing every pin, and Apple Maps refuses it too.
+ */
+export function isMappablePosition(latitude: unknown, longitude: unknown): boolean {
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return false;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return false;
+  return latitude >= PH_BOUNDS.minLat && latitude <= PH_BOUNDS.maxLat
+    && longitude >= PH_BOUNDS.minLng && longitude <= PH_BOUNDS.maxLng;
+}
+
+export interface MapRegion { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }
+
+/**
+ * The view that shows every pin, with some room around them. One pin (or pins on one spot)
+ * gets a street-level view instead of an extreme zoom. Null when there are no points.
+ */
+export function regionForPoints(points: Array<{ latitude: number; longitude: number }>, minDelta = 0.02): MapRegion | null {
+  if (points.length === 0) return null;
+  const lats = points.map((p) => p.latitude);
+  const lngs = points.map((p) => p.longitude);
+  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+  return {
+    latitude: (minLat + maxLat) / 2,
+    longitude: (minLng + maxLng) / 2,
+    latitudeDelta: Math.max(minDelta, (maxLat - minLat) * 1.4),
+    longitudeDelta: Math.max(minDelta, (maxLng - minLng) * 1.4),
+  };
+}

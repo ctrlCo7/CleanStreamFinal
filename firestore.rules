@@ -194,7 +194,7 @@ service cloud.firestore {
       // What the reporter's own phone writes after filing, while the report is still pending:
       // the uploaded photo, the AI result, their answer about the waste, the duplicate check.
       function ownerReportFields() {
-        return ['notes', 'photoURL', 'photoPending', 'thumbnailURL', 'aiAnalysis', 'severity', 'wasteTypes', 'citizenWasteType',
+        return ['notes', 'photoURL', 'thumbnailURL', 'aiAnalysis', 'severity', 'wasteTypes', 'citizenWasteType',
                 'nearbyReportCount', 'duplicateOf', 'duplicateOfNumber', 'duplicateDistanceM', 'updatedAt'];
       }
 
@@ -222,12 +222,6 @@ service cloud.firestore {
                       (isOwner(resource.data.userId)
                         && resource.data.status == 'pending'
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(ownerReportFields())) ||
-
-                      // Owner: finish a photo upload that failed earlier (photoPending), at any status.
-                      // Only while it is pending, so a report's photo can never be swapped afterwards.
-                      (isOwner(resource.data.userId)
-                        && resource.data.get('photoPending', false) == true
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'photoPending', 'updatedAt'])) ||
 
                       // Barangay official: VERIFICATION ONLY -- verify or reject a pending (or verified)
                       // report in their own barangay, touching only the verification fields. Scheduling
@@ -387,35 +381,6 @@ service cloud.firestore {
                     );
 
       allow delete: if isAdmin() && inMyBarangay(resource.data.barangayId);
-    }
-
-    // ─── Live crew tracking (one document per task, while the crew drives there) ─
-    // Written only by the crew leader the task is assigned to, and only with the task's own
-    // barangay/report/reporter (so it can't be shown to the wrong people). Readable by that
-    // crew, the barangay's officials and Admin, the Super Admin (any barangay) and the resident who reported it.
-    match /crewTracking/{taskId} {
-      function trackedTask() {
-        return get(/databases/$(database)/documents/cleanupTasks/$(taskId)).data;
-      }
-      // A trip that hasn't started yet doesn't exist: reading it reveals nothing, and must be
-      // allowed, or a screen opened before "On my way" gets a permission error, its live
-      // listener closes, and it never sees the trip start.
-      allow read: if isAuthenticated() && (
-                    resource == null
-                    || resource.data.crewId == currentUid()
-                    || isSuperAdmin()
-                    || ((isAdmin() || isBarangayOfficer()) && inMyBarangay(resource.data.barangayId))
-                    || resource.data.reporterUserId == currentUid()
-                  );
-      allow create, update: if isCleanupTeam()
-                    && trackedTask().assignedTeamId == currentUid()
-                    && request.resource.data.crewId == currentUid()
-                    && request.resource.data.taskId == taskId
-                    && request.resource.data.barangayId == trackedTask().barangayId
-                    && request.resource.data.reportId == trackedTask().reportId
-                    && request.resource.data.get('reporterUserId', '') == trackedTask().get('reporterUserId', '')
-                    && request.resource.data.status in ['en_route', 'arrived', 'ended'];
-      allow delete: if isCaptainOf(resource.data.barangayId);
     }
 
     // ─── Cleanup Events ────────────────────────────────────────────────────────

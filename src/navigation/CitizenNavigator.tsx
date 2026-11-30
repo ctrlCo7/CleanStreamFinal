@@ -5,9 +5,6 @@ import { useTheme } from '../hooks/useTheme';
 import { useAppSettings } from '../services/appSettings';
 import { CitizenTabParamList } from '../types';
 import { useT } from '../hooks/useT';
-import { useOfflineSync } from '../hooks/useOfflineQueue';
-import { useAppDispatch, useAppSelector } from '../store/hooks';
-import { fetchUserReports } from '../store/reportsSlice';
 
 import CitizenHomeScreen from '../screens/citizen/HomeScreen';
 import CitizenHistoryScreen from '../screens/citizen/HistoryScreen';
@@ -30,10 +27,6 @@ export default function CitizenNavigator() {
   // The Super Admin can switch features off for everyone (System settings).
   const { features } = useAppSettings();
   const { t } = useT();
-  const dispatch = useAppDispatch();
-  const userId = useAppSelector((s) => s.auth.user?.uid);
-  // Reports filed without signal upload in the background while a resident uses the app.
-  useOfflineSync(userId, () => { if (userId) dispatch(fetchUserReports(userId)); });
 
   // Placeholder — tab press is intercepted by the listener below
   const MapTabPlaceholder = () => <View style={{ flex: 1, backgroundColor: colors.grayBg }} />;

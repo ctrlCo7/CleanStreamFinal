@@ -34,13 +34,17 @@ import numpy as np
 import tensorflow as tf
 from PIL import Image
 from sklearn.metrics import classification_report, confusion_matrix
-from sklearn.model_selection import train_test_split
 from sklearn.utils.class_weight import compute_class_weight
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--manifest", required=True, help="JSON exported from the Training data page")
+    p.add_argument("--manifest", help="JSON exported from the Training data page")
+    p.add_argument("--extra-dir", action="append", default=[],
+                   help="folder of labelled images, one sub-folder per waste type (e.g. data/external from "
+                        "prepare_external_datasets.py); can be given more than once")
+    p.add_argument("--max-per-class", type=int, default=800,
+                   help="use at most this many outside-dataset images per class (default: 800)")
     p.add_argument("--out", default="out", help="output folder (default: out)")
     p.add_argument("--cache", default="images", help="where downloaded photos are kept (default: images)")
     p.add_argument("--img-size", type=int, default=224)
@@ -84,6 +88,31 @@ def download(item: dict, cache: str) -> str | None:
     except Exception as e:  # noqa: BLE001 - a bad photo is skipped, not fatal
         print(f"  skipped {item.get('reportNumber', item['url'])}: {e}")
         return None
+
+
+def load_extra_dirs(dirs: list[str], max_per_class: int, seed: int) -> list[tuple[str, dict]]:
+    """Labelled images from outside datasets: <dir>/<waste type>/*.jpg."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for root in dirs:
+        for label in sorted(os.listdir(root)):
+            folder = os.path.join(root, label)
+            if not os.path.isdir(folder) or label.startswith(("_", ".")):
+                continue
+            files = sorted(f for f in os.listdir(folder) if f.lower().endswith((".jpg", ".jpeg")))
+            if len(files) > max_per_class:
+                files = list(rng.choice(files, max_per_class, replace=False))
+            for f in files:
+                # Cut-outs from one river photo share its name ("waterway__000123__…") and stay together.
+                group = "__".join(f.split("__")[:2]) if f.startswith("waterway__") else f
+                rows.append((os.path.join(folder, f), {"label": label, "source": "external", "group": group}))
+    return rows
+
+
+def split_of(group: str, seed: int) -> str:
+    """Stable 80/10/10 split by source photo, so near-copies never land in both train and test."""
+    h = int(hashlib.sha1(f"{seed}:{group}".encode()).hexdigest(), 16) % 100
+    return "train" if h < 80 else "val" if h < 90 else "test"
 
 
 def make_dataset(paths, labels, img_size, batch, training):
@@ -144,11 +173,19 @@ def main() -> None:
     os.makedirs(args.out, exist_ok=True)
     version = args.version or f"waste-{datetime.now():%Y%m%d}"
 
-    items = load_manifest(args.manifest, args.official_only)
-    print(f"{len(items)} labelled photos in the manifest. Downloading…")
-    with cf.ThreadPoolExecutor(16) as pool:
-        paths = list(pool.map(lambda i: download(i, args.cache), items))
-    rows = [(p, i) for p, i in zip(paths, items) if p]
+    if not args.manifest and not args.extra_dir:
+        sys.exit("Give --manifest (labelled report photos) and/or --extra-dir (outside datasets).")
+    rows = []
+    if args.manifest:
+        items = load_manifest(args.manifest, args.official_only)
+        print(f"{len(items)} labelled photos in the manifest. Downloading…")
+        with cf.ThreadPoolExecutor(16) as pool:
+            paths = list(pool.map(lambda i: download(i, args.cache), items))
+        rows += [(p, {**i, "source": "report", "group": i["url"]}) for p, i in zip(paths, items) if p]
+    if args.extra_dir:
+        extra = load_extra_dirs(args.extra_dir, args.max_per_class, args.seed)
+        print(f"{len(extra)} labelled images from outside datasets: {dict(Counter(i['label'] for _, i in extra))}")
+        rows += extra
 
     counts = Counter(i["label"] for _, i in rows)
     labels = sorted(c for c, n in counts.items() if n >= args.min_per_class)
@@ -164,8 +201,12 @@ def main() -> None:
     x = np.array([p for p, _ in rows])
     y = np.array([index[i["label"]] for _, i in rows])
     ai = np.array([i.get("aiPrediction") or "" for _, i in rows])
-    x_tr, x_tmp, y_tr, y_tmp, _, ai_tmp = train_test_split(x, y, ai, test_size=0.2, stratify=y, random_state=args.seed)
-    x_va, x_te, y_va, y_te, _, ai_te = train_test_split(x_tmp, y_tmp, ai_tmp, test_size=0.5, stratify=y_tmp, random_state=args.seed)
+    src = np.array([i["source"] for _, i in rows])
+    part = np.array([split_of(i["group"], args.seed) for _, i in rows])
+    tr, va, te = part == "train", part == "val", part == "test"
+    x_tr, y_tr = x[tr], y[tr]
+    x_va, y_va = x[va], y[va]
+    x_te, y_te, ai_te, src_te = x[te], y[te], ai[te], src[te]
     print(f"train {len(x_tr)} / validation {len(x_va)} / test {len(x_te)}")
 
     train = make_dataset(x_tr, y_tr, args.img_size, args.batch, training=True)
@@ -202,6 +243,11 @@ def main() -> None:
     print(labels)
     print(confusion_matrix(y_te, pred, labels=list(range(len(labels)))))
     print(f"\nNew model accuracy: {accuracy:.1%}")
+    for s_name in ("report", "external"):
+        m = src_te == s_name
+        if m.any():
+            print(f"  on {'CleanStream report photos' if s_name == 'report' else 'outside-dataset images'}: "
+                  f"{float((pred[m] == y_te[m]).mean()):.1%} ({int(m.sum())} images)")
     if baseline is not None:
         print(f"Current app AI on the same photos: {baseline:.1%}")
         if accuracy <= baseline:
@@ -217,6 +263,7 @@ def main() -> None:
         "preprocessing": "mobilenet_v2 (pixels / 127.5 - 1)",
         "trainedAt": datetime.now(timezone.utc).isoformat(),
         "photos": {c: int(counts[c]) for c in labels},
+        "sources": dict(Counter(i["source"] for _, i in rows)),
         "testAccuracy": round(accuracy, 4),
         "baselineAccuracy": None if baseline is None else round(baseline, 4),
         "perClass": {c: {k: round(v, 4) for k, v in report[c].items()} for c in labels},

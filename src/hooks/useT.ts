@@ -1,11 +1,9 @@
-import { useCallback } from 'react';
-import { useAppSelector } from '../store/hooks';
-import { StringKey, translate, translateAiText } from '../i18n/strings';
+import { StringKey, translate } from '../i18n/strings';
 
-/** Translation for the resident screens: t('key', { vars }) and ai(englishSentence). */
+/** Resident screen text: t('key', { vars }). `ai` passes the AI's own English sentences through. */
+const t = (key: StringKey, vars?: Record<string, string | number>) => translate(key, vars);
+const ai = (english: string) => english;
+
 export function useT() {
-  const lang = useAppSelector((s) => s.language.lang);
-  const t = useCallback((key: StringKey, vars?: Record<string, string | number>) => translate(lang, key, vars), [lang]);
-  const ai = useCallback((english: string) => translateAiText(lang, english), [lang]);
-  return { t, ai, lang };
+  return { t, ai };
 }

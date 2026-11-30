@@ -61,6 +61,52 @@ classifier trained on your own data.
    (e.g. `waste-20261028`), and save. Phones use it from their next analysis, with no app
    update needed. To roll back, untick it and save.
 
+## Adding outside datasets
+
+Two outside datasets are already prepared in `ml/data/external/` (5,729 images, built by
+`prepare_external_datasets.py` from `WastesDataset` and `Waterway-waste-Datasets`):
+
+| Waste type | Images | From |
+| --- | --- | --- |
+| plastic_bottle | 1,714 | river cut-outs ("bottle") + plastic_bottles |
+| natural_debris | 895 | river cut-outs (branch, leaf, grass): **not waste**, the app ignores this answer |
+| mixed_waste | 575 | river "plastic-garbage" + ceramics, diapers, sanitary napkins |
+| plastic_bag | 534 | river "plastic-bag" + plastic bags and wrappers |
+| food_waste | 521 | coffee/tea bags, egg shells, food scraps, kitchen waste |
+| hazardous_waste | 376 | batteries, paints, pesticides |
+| metal_can | 258 | cans |
+| e_waste | 251 | e-waste |
+| cardboard | 241 | river "milk-box" (cartons) |
+| glass_bottle | 134 | glass containers |
+| paper_waste | 116 | paper products |
+| styrofoam | 114 | styrofoam products |
+
+Left out: yard trimmings and balls (no matching type), .svg/.gif files, exact duplicates
+(270 copied e-waste files), river boxes under 20 px, and 94 images whose file names mark them as
+diagrams, posters or drawings (moved to `data/external/_excluded/`). `data/external/summary.json`
+lists every count and the full folder-to-type mapping.
+
+**Train with them** (in Colab, upload `ml/data/cleanstream-external-training-data.zip` too):
+
+```
+!unzip -q cleanstream-external-training-data.zip -d data
+!python train_waste_classifier.py --extra-dir data/external --manifest cleanstream-training-YYYY-MM-DD.json
+```
+
+`--manifest` is optional: without it the model learns from the outside datasets alone. Each class
+uses at most 800 outside images (`--max-per-class`), so river bottles don't swamp the rest. Cut-outs
+of one river photo always stay together in train, validation or test. The script prints accuracy
+separately for CleanStream report photos and outside images. Judge the model by the report photos:
+the outside images are mostly web photos, not Cebu waterways.
+
+To rebuild the folder (e.g. after adding photos to the datasets), run one dataset or top folder at a
+time and add `--append`:
+
+```
+python ml/prepare_external_datasets.py --waterway ../Waterway-waste-Datasets
+python ml/prepare_external_datasets.py --append --wastes ../WastesDataset/Hazardous
+```
+
 ## How the app uses it
 
 `src/services/customModel.ts` downloads the model once per app session and classifies
@@ -72,7 +118,7 @@ e.g. `COCO-SSD/MobileNetV2 + waste-20261028`.
 ## Notes
 
 - This script hasn't been run against real CleanStream data yet, because there isn't
-  enough labelled data. Expect to adjust epochs or `--min-per-class` on the first run.
+  enough labelled data. The outside datasets above make a first model possible now. Expect to adjust epochs or `--min-per-class` on the first run.
 - The model is a classifier: it names the main waste type in a photo. It doesn't draw
   boxes around items, so object counts and coverage still come from COCO-SSD.
 - Retrain every few months as more reports are verified. Give each run a new
