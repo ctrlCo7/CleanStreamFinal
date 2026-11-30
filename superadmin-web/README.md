@@ -31,20 +31,14 @@ Anyone can tap "Admin" or "Barangay" when signing up, so these two roles are ver
    rejected Admin/Barangay account **no staff powers at all** (it can't read accounts, verify reports, etc.),
    and the app only shows a "Your account is under review" screen. Self sign-up can't skip this: the rules
    refuse an Admin/Barangay profile that doesn't start as pending, and applicants can't approve themselves.
-3. **In this portal** ("Approvals → Review ID") the Super Admin sees the ID and selfies side by side. The
-   browser runs a face comparison (open face-api models, served from `public/models`, nothing sent to a third
-   party) and shows **Strong match / Likely match / Uncertain / Does not match / Could not compare**, plus the
-   distance for each selfie and a warning if the three selfies look like different people.
+3. **In this portal** ("Approvals → Review ID") the Super Admin sees the ID and the three selfies side by
+   side and checks them by eye against a short checklist: same face, same name, a real unexpired ID, and the
+   three poses. There is no automatic face comparison; the decision is entirely manual.
 4. The Super Admin ticks "I have compared the photos myself" and approves, or rejects with a reason the
    applicant sees (they can then send new photos).
-5. **The photos are deleted the moment a decision is made.** Only the outcome, reason, reviewer and the
-   face-check result are kept. The images are stored in `verifications/{uid}`, readable only by the applicant
-   and the Super Admin.
-
-**How reliable is the face check?** Measured on real portraits and simulated ID photos (small, soft, compressed):
-at the "likely match" threshold the right person passed about 85% of the time per photo (97% when the best of
-three selfies counts) and a different person about 0.1% of the time per photo. Real IDs (glare, holograms, worn
-print, older photos) are harder, so **the score only guides the reviewer; a person always decides**.
+5. **The photos are deleted the moment a decision is made.** Only the outcome, reason, reviewer and
+   `reviewMethod: 'manual'` are kept. The images are stored in `verifications/{uid}`, readable only by the
+   applicant and the Super Admin.
 
 **Limits to be aware of**
 
@@ -54,8 +48,6 @@ print, older photos) are harder, so **the score only guides the reviewer; a pers
   because a modified app could fake them. The reviewer's own look at the photos is the real control.
 - Accounts created before this feature, and accounts the Super Admin creates in the portal, have no
   `idVerification` field and are unaffected.
-- The face models are MIT-licensed (`@vladmandic/face-api`) and total about 12 MB in `public/models`. They load only
-  when a review is opened.
 - Storing government IDs, even briefly, is regulated personal data (Philippine Data Privacy Act). The consent
   text, deletion on decision and restricted access are built in; check your organisation's own policy too.
 

@@ -7,7 +7,6 @@ import {
 import { useActor } from './auth';
 import { useData } from './data';
 import { useConfirm, useToast } from './feedback';
-import { matchSummaryForRecord } from './faceVerdict';
 import { Account } from './types';
 
 const explain = (e: unknown): string => {
@@ -118,10 +117,10 @@ export function useAccountActions() {
   }, [actor, confirm, run]);
 
   const decideIdentity = useCallback(
-    (a: Account, match: ReturnType<typeof matchSummaryForRecord>, hasRecord: boolean, rejectionReason?: string) =>
+    (a: Account, hasRecord: boolean, rejectionReason?: string) =>
       run(
         `identity:${a.uid}`,
-        () => (rejectionReason ? rejectIdentity(actor, a, rejectionReason, match, hasRecord) : approveIdentity(actor, a, match, hasRecord)),
+        () => (rejectionReason ? rejectIdentity(actor, a, rejectionReason, hasRecord) : approveIdentity(actor, a, hasRecord)),
         rejectionReason ? `${fullName(a)}'s ID was rejected` : `${fullName(a)} approved`,
       ),
     [actor, run],

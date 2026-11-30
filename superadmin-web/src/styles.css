@@ -236,12 +236,6 @@ td.actions { text-align: right; width: 52px; }
 .review-confirm { align-items: flex-start; padding: 10px 12px; background: var(--surface-2); border-radius: 10px; margin: 0; }
 .review-confirm input { margin-top: 3px; }
 .review textarea { padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; resize: vertical; margin-top: 6px; }
-.verdict { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
-.verdict strong { font-size: 15px; }
-.verdict-strong, .verdict-likely { background: var(--brand-soft); border-color: var(--brand); }
-.verdict-uncertain, .verdict-no-face { background: var(--warn-soft); border-color: var(--warn); }
-.verdict-mismatch { background: var(--danger-soft); border-color: var(--danger); }
-.verdict-warn { color: var(--danger); font-weight: 600; }
 @media (max-width: 760px) { .review-photos { grid-template-columns: 1fr; } }
 
 /* ── Login / splash ──────────────────────────────────── */
@@ -343,3 +337,6 @@ td.actions { text-align: right; width: 52px; }
 .request-card .card-head h2 { font-size: 15px; }
 .request-reason { margin: 10px 0 0; }
 .field textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); resize: vertical; }
+
+.review-guide { background: var(--surface-2); color: var(--text); }
+.review-checklist { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }

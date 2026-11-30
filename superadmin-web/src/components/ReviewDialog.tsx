@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fullName } from '../lib/accountRules';
 import { getVerification } from '../lib/accounts';
-import { compareIdToSelfies } from '../lib/faceMatch';
-import { FaceMatchResult, VERDICT_TEXT, matchSummaryForRecord } from '../lib/faceVerdict';
 import { formatDateTime } from '../lib/format';
 import { Account, ID_TYPE_LABELS, ROLE_LABELS, Verification } from '../lib/types';
 import { useAccountActions } from '../lib/useAccountActions';
@@ -24,9 +22,7 @@ type Load = { state: 'loading' } | { state: 'missing' } | { state: 'ready'; v: V
 export function ReviewDialog({ account, onClose }: { account: Account; onClose: () => void }) {
   const actions = useAccountActions();
   const [load, setLoad] = useState<Load>({ state: 'loading' });
-  const [match, setMatch] = useState<FaceMatchResult | null>(null);
-  const [progress, setProgress] = useState('');
-  const [matchError, setMatchError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reasonChoice, setReasonChoice] = useState(REJECTION_REASONS[0]);
@@ -41,26 +37,18 @@ export function ReviewDialog({ account, onClose }: { account: Account; onClose: 
         if (cancelled) return;
         if (!v || !v.idImage) { setLoad({ state: 'missing' }); return; }
         setLoad({ state: 'ready', v });
-        try {
-          const result = await compareIdToSelfies(v, (m) => { if (!cancelled) setProgress(m); });
-          if (!cancelled) setMatch(result);
-        } catch (e) {
-          if (!cancelled) setMatchError((e as Error).message);
-        }
       } catch (e) {
-        if (!cancelled) { setLoad({ state: 'missing' }); setMatchError((e as Error).message); }
+        if (!cancelled) { setLoad({ state: 'missing' }); setLoadError((e as Error).message); }
       }
     })();
     return () => { cancelled = true; };
   }, [account.uid]);
 
   const hasRecord = load.state === 'ready';
-  const record = matchSummaryForRecord(match);
-  const weak = !match || match.verdict === 'uncertain' || match.verdict === 'mismatch' || match.verdict === 'no-face' || match.selfiesConsistent === false;
   const reason = reasonChoice === OTHER ? customReason.trim() : reasonChoice;
 
-  const approve = async () => { if (await actions.decideIdentity(account, record, hasRecord)) onClose(); };
-  const reject = async () => { if (reason && await actions.decideIdentity(account, record, hasRecord, reason)) onClose(); };
+  const approve = async () => { if (await actions.decideIdentity(account, hasRecord)) onClose(); };
+  const reject = async () => { if (reason && await actions.decideIdentity(account, hasRecord, reason)) onClose(); };
 
   const cc = load.state === 'ready' ? load.v.clientChecks : null;
   const yes = (b: boolean | null | undefined) => (b === true ? '✓' : b === false ? '✗' : '–');
@@ -81,7 +69,7 @@ export function ReviewDialog({ account, onClose }: { account: Account; onClose: 
 
         {load.state === 'missing' && (
           <p className="callout callout-warn">
-            No ID photos were received for this applicant{matchError ? ` (${matchError})` : ''}. You can reject so they are asked to send them again.
+            No ID photos were received for this applicant{loadError ? ` (${loadError})` : ''}. You can reject so they are asked to send them again.
           </p>
         )}
 
@@ -95,43 +83,24 @@ export function ReviewDialog({ account, onClose }: { account: Account; onClose: 
               <div className="review-selfies">
                 {(['neutral', 'smile', 'turn'] as const).map((k) => {
                   const src = { neutral: load.v.selfieNeutral, smile: load.v.selfieSmile, turn: load.v.selfieTurn }[k];
-                  const m = match?.selfies.find((s) => s.step === k);
                   return (
                     <figure key={k}>
                       <img src={src} alt={`${SELFIE_LABELS[k]} selfie`} />
-                      <figcaption>
-                        {SELFIE_LABELS[k]}
-                        {m && <span className="muted small"> · {m.faceFound ? (m.distance !== null ? `distance ${m.distance.toFixed(2)}` : 'face found') : 'no face found'}</span>}
-                      </figcaption>
+                      <figcaption>{SELFIE_LABELS[k]}</figcaption>
                     </figure>
                   );
                 })}
               </div>
             </div>
 
-            <div className={`verdict verdict-${match ? match.verdict : 'running'}`} role="status">
-              {match ? (
-                <>
-                  <strong>{VERDICT_TEXT[match.verdict].label}</strong>
-                  <span>{VERDICT_TEXT[match.verdict].detail}</span>
-                  {match.selfiesConsistent === false && (
-                    <span className="verdict-warn">The three selfies don't look like the same person. Look closely: someone may have swapped faces between photos.</span>
-                  )}
-                  <span className="muted small">
-                    Automatic check, run in your browser ({match.backend}). Distance: lower means more alike; 0.60 or less is a likely match. It is only a guide: compare the photos yourself.
-                  </span>
-                </>
-              ) : matchError ? (
-                <>
-                  <strong>Automatic comparison unavailable</strong>
-                  <span>{matchError}</span>
-                </>
-              ) : (
-                <>
-                  <strong>Comparing faces…</strong>
-                  <span className="muted">{progress || 'Starting…'}</span>
-                </>
-              )}
+            <div className="callout review-guide" role="note">
+              <strong>Check by eye</strong>
+              <ul className="review-checklist">
+                <li>The face in all three selfies is the same person as the face on the ID.</li>
+                <li>The name on the ID matches <strong>{fullName(account)}</strong>.</li>
+                <li>The ID is a real, unexpired government ID and is clear and readable.</li>
+                <li>The selfies show the three poses: straight, smiling and turned.</li>
+              </ul>
             </div>
 
             {cc && (
@@ -164,9 +133,6 @@ export function ReviewDialog({ account, onClose }: { account: Account; onClose: 
           </div>
         )}
 
-        {!rejecting && confirmed && weak && load.state === 'ready' && (
-          <p className="callout callout-warn">The automatic check isn't a clear match. Approve only if you are sure from the photos.</p>
-        )}
         <p className="muted small">When you decide, the ID photo and selfies are deleted from the system; only the outcome and reason are kept.</p>
       </div>
 

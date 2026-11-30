@@ -8,7 +8,6 @@ import { AccountFormInput, NewAccountInput, fullName, needsBarangay } from './ac
 import { barangayById, resolveBarangay } from './barangays';
 import { normalizePhone } from './phone';
 import { auth, db, withSecondaryAuth } from './firebase';
-import { matchSummaryForRecord } from './faceVerdict';
 import { Account, Actor, AuditAction, AuditEntry, ClientChecks, ROLES, ROLE_LABELS, Role, Verification } from './types';
 
 // ─── Reading ─────────────────────────────────────────────────────────────────
@@ -346,37 +345,35 @@ const PURGE_IMAGES = {
   idImage: deleteField(), selfieNeutral: deleteField(), selfieSmile: deleteField(), selfieTurn: deleteField(),
 };
 
-type MatchRecord = ReturnType<typeof matchSummaryForRecord>;
-
-const describeMatch = (m: MatchRecord): string =>
-  m.verdict === 'not-run' ? 'automatic face check not run' : `face check: ${m.verdict}${m.bestDistance !== null ? ` (distance ${m.bestDistance})` : ''}`;
-
-/** Approves the ID check: the account gets its powers and the photos are deleted, in one step. */
-export const approveIdentity = async (actor: Actor, target: Account, match: MatchRecord, hasRecord: boolean) => {
+/**
+ * Approves the ID check after the Super Admin compared the ID with the selfies by eye: the
+ * account gets its powers and the photos are deleted, in one step.
+ */
+export const approveIdentity = async (actor: Actor, target: Account, hasRecord: boolean) => {
   const batch = writeBatch(db);
   batch.update(doc(db, 'users', target.uid), {
     idVerification: 'approved', isVerified: true, idRejectionReason: deleteField(), updatedAt: serverTimestamp(),
   });
   if (hasRecord) {
     batch.update(doc(db, 'verifications', target.uid), {
-      status: 'approved', reviewedBy: actor.uid, reviewedByEmail: actor.email, reviewedAt: serverTimestamp(), faceMatch: match, ...PURGE_IMAGES,
+      status: 'approved', reviewedBy: actor.uid, reviewedByEmail: actor.email, reviewedAt: serverTimestamp(), reviewMethod: 'manual', ...PURGE_IMAGES,
     });
   }
   await batch.commit();
-  await logAudit(actor, 'identity.approve', target, `ID verified; ${describeMatch(match)}; photos deleted`);
+  await logAudit(actor, 'identity.approve', target, 'ID verified by manual review; photos deleted');
 };
 
 /** Rejects the ID check with a reason the applicant will see; they can resubmit new photos. */
-export const rejectIdentity = async (actor: Actor, target: Account, reason: string, match: MatchRecord, hasRecord: boolean) => {
+export const rejectIdentity = async (actor: Actor, target: Account, reason: string, hasRecord: boolean) => {
   const batch = writeBatch(db);
   batch.update(doc(db, 'users', target.uid), {
     idVerification: 'rejected', idRejectionReason: reason, updatedAt: serverTimestamp(),
   });
   if (hasRecord) {
     batch.update(doc(db, 'verifications', target.uid), {
-      status: 'rejected', reason, reviewedBy: actor.uid, reviewedByEmail: actor.email, reviewedAt: serverTimestamp(), faceMatch: match, ...PURGE_IMAGES,
+      status: 'rejected', reason, reviewedBy: actor.uid, reviewedByEmail: actor.email, reviewedAt: serverTimestamp(), reviewMethod: 'manual', ...PURGE_IMAGES,
     });
   }
   await batch.commit();
-  await logAudit(actor, 'identity.reject', target, `Reason: ${reason}; ${describeMatch(match)}; photos deleted`);
+  await logAudit(actor, 'identity.reject', target, `Reason: ${reason}; manual review; photos deleted`);
 };
