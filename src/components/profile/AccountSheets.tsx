@@ -124,7 +124,6 @@ const CATEGORY_INFO: Record<NotificationCategory, { label: string; hint: string 
 const CATEGORIES_FOR: Record<UserRole, NotificationCategory[]> = {
   citizen: ['reports', 'tasks', 'community', 'messages'],
   barangay: ['reports', 'tasks', 'alerts', 'community', 'messages', 'dailyAlarm'],
-  admin: ['reports', 'tasks', 'alerts', 'messages'],
   cleanup_team: ['tasks', 'messages'],
   superadmin: [],
 };

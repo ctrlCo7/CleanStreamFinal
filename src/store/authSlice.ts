@@ -1,3 +1,4 @@
+import { withMergedRole } from '../utils/roles';
 import { createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit';
 import {
   getUsableProfile,
@@ -95,7 +96,7 @@ const authSlice = createSlice({
       state.error = null;
     },
     setUser(state, action: PayloadAction<User | null>) {
-      state.user = action.payload;
+      state.user = withMergedRole(action.payload);
       state.isAuthenticated = !!action.payload;
     },
   },
@@ -104,7 +105,7 @@ const authSlice = createSlice({
       .addCase(login.pending, (state) => { state.loading = true; state.error = null; })
       .addCase(login.fulfilled, (state, action) => {
         state.loading = false;
-        state.user = action.payload;
+        state.user = withMergedRole(action.payload);
         state.isAuthenticated = true;
       })
       .addCase(login.rejected, (state, action) => {
@@ -114,7 +115,7 @@ const authSlice = createSlice({
       .addCase(register.pending, (state) => { state.loading = true; state.error = null; })
       .addCase(register.fulfilled, (state, action) => {
         state.loading = false;
-        state.user = action.payload;
+        state.user = withMergedRole(action.payload);
         state.isAuthenticated = true;
       })
       .addCase(register.rejected, (state, action) => {
@@ -126,7 +127,7 @@ const authSlice = createSlice({
         state.isAuthenticated = false;
       })
       .addCase(restoreSession.fulfilled, (state, action) => {
-        state.user = action.payload;
+        state.user = withMergedRole(action.payload);
         state.isAuthenticated = true;
       })
       .addCase(restoreSession.rejected, (state) => {

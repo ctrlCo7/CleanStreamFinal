@@ -19,9 +19,8 @@ describe('statusOf', () => {
     expect(statusOf(acct({ role: 'cleanup_team', isVerified: false }))).toBe('pending');
     expect(statusOf(acct({ role: 'barangay', isVerified: true }))).toBe('active');
   });
-  it('never treats unverified citizens or admins as pending', () => {
+  it('never treats unverified citizens as pending', () => {
     expect(statusOf(acct({ role: 'citizen', isVerified: false }))).toBe('active');
-    expect(statusOf(acct({ role: 'admin', isVerified: false }))).toBe('active');
   });
 });
 
@@ -30,12 +29,12 @@ describe('guards', () => {
   const other = acct({ uid: 'sa2', role: 'superadmin', isVerified: true });
   it("blocks acting on one's own account", () => {
     expect(guardDisable(me, root, [root, other], 'deactivate').ok).toBe(false);
-    expect(guardRoleChange(me, root, 'admin', [root, other]).ok).toBe(false);
+    expect(guardRoleChange(me, root, 'citizen', [root, other]).ok).toBe(false);
   });
   it('blocks disabling or demoting the last active Super Admin', () => {
     expect(guardDisable(me, other, [root, other], 'remove').ok).toBe(true);
     expect(guardDisable(me, other, [other], 'remove').ok).toBe(false);
-    expect(guardRoleChange(me, other, 'admin', [other]).ok).toBe(false);
+    expect(guardRoleChange(me, other, 'citizen', [other]).ok).toBe(false);
   });
   it('allows ordinary changes', () => {
     expect(guardDisable(me, acct({ uid: 'x' }), [root], 'deactivate').ok).toBe(true);
@@ -44,14 +43,14 @@ describe('guards', () => {
 });
 
 describe('validateNewAccount', () => {
-  const base = { email: 'new@x.co', firstName: 'N', lastName: 'M', role: 'admin' as const, password: 'longenough1' };
-  it('accepts a valid admin', () => expect(validateNewAccount({ ...base, barangayName: 'Guadalupe' })).toEqual({}));
-  it('requires a barangay for admins, not for the city-wide super admin', () => {
+  const base = { email: 'new@x.co', firstName: 'N', lastName: 'M', role: 'barangay' as const, password: 'longenough1', employeeId: 'BSP-1' };
+  it('accepts a valid Barangay Officials account', () => expect(validateNewAccount({ ...base, barangayName: 'Guadalupe' })).toEqual({}));
+  it('requires a barangay for officials, not for the city-wide super admin', () => {
     expect(validateNewAccount(base).barangayId).toBeTruthy();
     expect(validateNewAccount({ ...base, role: 'superadmin' }).barangayId).toBeUndefined();
   });
   it('requires barangay + employee id for barangay officials', () => {
-    const e = validateNewAccount({ ...base, role: 'barangay' });
+    const e = validateNewAccount({ ...base, employeeId: undefined });
     expect(e.barangayId).toBeTruthy();
     expect(e.employeeId).toBeTruthy();
   });
@@ -89,7 +88,7 @@ describe('filterAccounts', () => {
   const list = [
     acct({ uid: '1', firstName: 'Ana', role: 'citizen', barangay: 'Guadalupe' }),
     acct({ uid: '2', firstName: 'Ben', role: 'barangay', isVerified: false, employeeId: 'BSP-9' }),
-    acct({ uid: '3', firstName: 'Cy', role: 'admin', isActive: false }),
+    acct({ uid: '3', firstName: 'Cy', role: 'barangay', isActive: false }),
     acct({ uid: '4', firstName: 'Di', role: 'citizen', deletedAt: new Date() }),
   ];
   it('hides removed accounts in the default view and searches across fields', () => {

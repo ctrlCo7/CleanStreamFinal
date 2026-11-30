@@ -1,7 +1,7 @@
 /**
  * Who to notify in a barangay, without exposing anyone's profile. `barangayStaff/{barangayId}`
- * holds only the account ids of the barangay's officials and Captain (no names, phones or
- * other personal details). Each official or Captain adds themselves when they open the app;
+ * holds only the account ids of the barangay's officials (no names, phones or
+ * other personal details). Each official adds themselves when they open the app;
  * the security rules let them add only themselves, only in their own barangay.
  *
  * Citizens can't read other people's user profiles (privacy), so when a citizen's phone has
@@ -13,10 +13,10 @@ import { User } from '../types';
 
 const COL = 'barangayStaff';
 
-/** Lists this official or Captain in their barangay's staff directory (idempotent). */
+/** Lists this official in their barangay's staff directory (idempotent). */
 export async function registerInStaffDirectory(user: Pick<User, 'uid' | 'role' | 'barangayId'> | null | undefined): Promise<void> {
   if (!user?.barangayId) return;
-  const field = user.role === 'barangay' ? 'officials' : user.role === 'admin' ? 'captains' : null;
+  const field = user.role === 'barangay' ? 'officials' : null;
   if (!field) return;
   try {
     await setDoc(doc(db, COL, user.barangayId), { [field]: arrayUnion(user.uid), updatedAt: serverTimestamp() }, { merge: true });
@@ -25,7 +25,7 @@ export async function registerInStaffDirectory(user: Pick<User, 'uid' | 'role' |
   }
 }
 
-/** The account ids of a barangay's officials ('barangay') and/or Captain ('admin'). */
+/** The account ids of a barangay's officials. 'admin' also returns those listed as Captain before the merge. */
 export async function staffOf(barangayId: string, roles: string[]): Promise<string[]> {
   const snap = await getDoc(doc(db, COL, barangayId));
   if (!snap.exists()) return [];

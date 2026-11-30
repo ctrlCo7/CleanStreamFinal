@@ -1,3 +1,4 @@
+import { OFFICIAL_ROLES } from '../utils/roles';
 import {
   addDoc,
   collection,
@@ -172,7 +173,7 @@ export const startInspection = async (checkpointId: string, user: { uid: string;
 };
 
 /**
- * Records today's missed checkpoints once: a notice to the barangay's Captain and the assigned
+ * Records today's missed checkpoints once: a notice to the barangay's official and the assigned
  * officials, and an activity log entry. Fixed document ids make it happen only once a day per
  * checkpoint, whichever phone notices first (a second write is refused by the rules and ignored).
  */
@@ -184,9 +185,9 @@ export const recordMissedCheckpoints = async (
 ): Promise<void> => {
   if (!missed.length) return;
   const day = phDateKey(now);
-  const captains = await getNotificationRecipientsByRole(['admin'], barangayId).catch(() => [] as string[]);
+  const officials = await getNotificationRecipientsByRole(OFFICIAL_ROLES, barangayId).catch(() => [] as string[]);
   for (const cp of missed) {
-    const who = new Set([...captains, ...cp.assignedUserIds]);
+    const who = new Set([...officials, ...cp.assignedUserIds]);
     await Promise.all([...who].map((uid) => setDoc(doc(db, 'notifications', `missed_${cp.id}_${day}_${uid}`), {
       userId: uid,
       senderId: reporter.uid,
@@ -210,7 +211,7 @@ export const uploadCheckpointPhoto = async (uri: string, checkpointId: string): 
 
 /** Barangay official submits a field checkpoint report. Per the CleanStream capstone
  * workflow, this is expected to notify the Admin -- callers should pair this with
- * notificationService's getNotificationRecipientsByRole(['admin']) + sendBulkNotification.
+ * notificationService's getNotificationRecipientsByRole(OFFICIAL_ROLES) + sendBulkNotification.
  *
  * The Firestore document is created first (critical path), then the photo is
  * uploaded and attached after (non-critical, mirrors reportsService.createReport) --
@@ -257,16 +258,16 @@ export const createCheckpoint = async (
     }).catch((e) => console.warn('[Checkpoint] Could not mark checkpoint inspected (non-fatal):', e));
   }
 
-  // The barangay's Captain is told the inspection is done, louder when it found an issue.
+  // The barangay's other officials are told the inspection is done, louder when it found an issue.
   const where_ = checkpoint ? checkpoint.name : `${type.toLowerCase()} checkpoint`;
-  getNotificationRecipientsByRole(['admin'], barangayId)
-    .then((captains) => Promise.all(captains.map((uid) => createNotification({
+  getNotificationRecipientsByRole(OFFICIAL_ROLES, barangayId)
+    .then((officials) => Promise.all(officials.filter((uid) => uid !== userId).map((uid) => createNotification({
       userId: uid,
       type: issue ? 'checkpoint_issue' : 'checkpoint_completed',
       title: issue ? `⚠️ Issue detected at ${where_}` : `Checkpoint inspected: ${where_}`,
       body: `${userName}: condition ${condition}${wasteType ? `, ${wasteType}` : ''}.${notes ? ` ${notes.slice(0, 120)}` : ''}`,
     }))))
-    .catch((e) => console.warn('[Checkpoint] Captain notice failed (non-fatal):', e));
+    .catch((e) => console.warn('[Checkpoint] Officials notice failed (non-fatal):', e));
   logBarangayActivity({
     actor: { uid: userId, firstName: userName, role: 'barangay' }, barangayId,
     action: issue ? 'checkpoint_issue' : 'checkpoint_inspected', entityType: 'barangay', entityId: docRef.id,
@@ -289,8 +290,8 @@ export const createCheckpoint = async (
 };
 
 /**
- * The Captain's review list: their own barangay's inspection reports, newest first. The
- * rules only let a Captain read (and verify) their own barangay's, so a query across every
+ * An official's review list: their own barangay's inspection reports, newest first. The
+ * rules only let an official read (and verify) their own barangay's, so a query across every
  * barangay is refused outright. Falls back to an unordered query sorted on the phone if
  * the barangayId + createdAt index isn't deployed yet.
  */

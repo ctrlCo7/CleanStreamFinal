@@ -23,7 +23,6 @@ import { needsEmailConfirmation } from '../services/authService';
 import MapScreen from '../screens/MapScreen';
 
 import CitizenNavigator from './CitizenNavigator';
-import AdminNavigator from './AdminNavigator';
 import BarangayNavigator from './BarangayNavigator';
 import CleanupNavigator from './CleanupNavigator';
 
@@ -34,7 +33,8 @@ import CitizenChatScreen from '../screens/citizen/ChatScreen';
 import CitizenNotificationsScreen from '../screens/citizen/NotificationsScreen';
 import AdminScheduleScreen from '../screens/admin/ScheduleScreen';
 import AdminAlertsScreen from '../screens/admin/AlertsScreen';
-import AdminChatScreen from '../screens/admin/ChatScreen';
+import AdminAnalyticsScreen from '../screens/admin/AnalyticsScreen';
+import CheckpointReportsScreen from '../screens/admin/HistoryScreen';
 import BarangayScheduleScreen from '../screens/barangay/ScheduleScreen';
 import BarangayChatScreen from '../screens/barangay/ChatScreen';
 import BarangayVerifyReportsScreen from '../screens/barangay/VerifyReportsScreen';
@@ -126,9 +126,7 @@ export default function RootNavigator() {
                 is only honored on the very first mount and is NOT reactive to later state
                 changes, which was why signing out previously left the app stuck on the
                 current tab screen instead of returning to Login. */}
-            {user.role === 'admin' ? (
-              <Stack.Screen name="AdminTabs" component={AdminNavigator} />
-            ) : user.role === 'barangay' ? (
+            {user.role === 'barangay' ? (
               <Stack.Screen name="BarangayTabs" component={BarangayNavigator} />
             ) : user.role === 'cleanup_team' ? (
               <Stack.Screen name="CleanupTabs" component={CleanupNavigator} />
@@ -144,7 +142,6 @@ export default function RootNavigator() {
             <Stack.Screen name="CitizenNotifications" component={CitizenNotificationsScreen} />
             <Stack.Screen name="AdminSchedule" component={AdminScheduleScreen} />
             <Stack.Screen name="AdminAlerts" component={AdminAlertsScreen} />
-            <Stack.Screen name="AdminChat" component={AdminChatScreen} />
             <Stack.Screen name="BarangaySchedule" component={BarangayScheduleScreen} />
             <Stack.Screen name="BarangayVerify" component={BarangayVerifyReportsScreen} />
             <Stack.Screen name="BarangayVerifyDetail" component={BarangayVerifyReportDetailScreen} />
@@ -159,6 +156,8 @@ export default function RootNavigator() {
             <Stack.Screen name="CitizenEventDetail" component={CitizenEventDetailScreen} />
             <Stack.Screen name="AdminCheckpointAlarms" component={AdminCheckpointAlarmsScreen} />
             <Stack.Screen name="AdminApprovals" component={AdminApprovalsScreen} />
+            <Stack.Screen name="AdminAnalytics" component={AdminAnalyticsScreen} />
+            <Stack.Screen name="CheckpointReports" component={CheckpointReportsScreen} />
             <Stack.Screen name="RequestCrew" component={RequestCrewScreen} />
           </>
         ) : (

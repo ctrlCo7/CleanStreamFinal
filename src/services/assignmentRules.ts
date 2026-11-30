@@ -12,7 +12,7 @@ export const reportBarangayId = (report: Pick<WasteReport, 'barangayId' | 'locat
 
 /**
  * Why this crew can't take this report's cleanup, or null if it can. A cleanup stays inside
- * the report's barangay: only that barangay's officials (or the Admin) assign it, and only
+ * the report's barangay: only that barangay's officials assign it, and only
  * to that barangay's own crews. The security rules enforce the same.
  */
 export function assignmentProblem(
@@ -23,10 +23,10 @@ export function assignmentProblem(
   const barangayId = reportBarangayId(report);
   const where_ = report.barangay || report.location?.barangay || 'this barangay';
   if (!barangayId) return 'This report has no barangay, so it can\'t be assigned. Ask the Super Admin to check its location.';
-  if (assigner.role === 'barangay' && assigner.barangayId !== barangayId) {
-    return `This report is in ${where_}. Only ${where_}'s officials or Barangay Captain can assign its cleanup.`;
+  if (assigner.role !== 'barangay') return 'Only Barangay Officials can assign cleanups.';
+  if (assigner.barangayId !== barangayId) {
+    return `This report is in ${where_}. Only ${where_}'s Barangay Officials can assign its cleanup.`;
   }
-  if (assigner.role !== 'barangay' && assigner.role !== 'admin') return 'Only barangay officials and the Barangay Captain can assign cleanups.';
   if (crew.barangayId !== barangayId) {
     return `${crew.name} is a crew of ${crew.barangay || 'another barangay'}. Only ${where_}'s own crews can clean up reports in ${where_}.`;
   }

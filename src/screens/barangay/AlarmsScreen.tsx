@@ -67,7 +67,7 @@ export default function BarangayAlarmsScreen() {
         <View style={styles.introCard}>
           <BellIcon color={colors.brgy} size={18} />
           <Text style={styles.introText}>
-            This alarm is set by your admin for your barangay. Your phone will ring and notify
+            This alarm is set by your barangay&apos;s officials. Your phone will ring and notify
             you every day at this time so you remember to check the waterway checkpoint.
           </Text>
         </View>
@@ -94,7 +94,7 @@ export default function BarangayAlarmsScreen() {
         {!loading && user?.barangayId && !config && (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>
-              Your admin hasn't set a daily checkpoint time for {user.barangay || 'your barangay'} yet.
+              No daily checkpoint time has been set for {user.barangay || 'your barangay'} yet.
             </Text>
           </View>
         )}

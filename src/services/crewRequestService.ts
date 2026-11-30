@@ -1,6 +1,6 @@
 /**
  * Requests for a cleanup team (crew) account. Only the Super Admin creates accounts, so an
- * official or the Barangay Captain asks for one here; the request appears at once in the
+ * official or an official asks for one here; the request appears at once in the
  * Super Admin portal ("Crew requests", with a badge and an alert). The Super Admin creates
  * the account or declines with a reason, and the requester gets a notification either way.
  */
@@ -37,7 +37,7 @@ export function crewRequestProblems(input: CrewRequestInput): Partial<Record<key
 }
 
 export async function submitCrewRequest(user: User, input: CrewRequestInput): Promise<string> {
-  if (user.role !== 'admin' && user.role !== 'barangay') throw new Error('Only barangay officials and the Captain can request a cleanup team.');
+  if (user.role !== 'barangay') throw new Error('Only Barangay Officials can request a cleanup team.');
   if (!user.barangayId) throw new Error('Your account has no barangay. Ask the Super Admin to set it first.');
   const clean = (v?: string) => (v && v.trim() ? v.trim() : null);
   const ref = await addDoc(collection(db, COL), {
@@ -75,7 +75,7 @@ const toRequest = (id: string, d: Record<string, unknown>): CrewRequest => ({
   barangay: String(d.barangay ?? ''),
   requestedBy: String(d.requestedBy ?? ''),
   requestedByName: String(d.requestedByName ?? ''),
-  requestedByRole: d.requestedByRole === 'admin' ? 'admin' : 'barangay',
+  requestedByRole: 'barangay',
   teamName: String(d.teamName ?? ''),
   crewSize: typeof d.crewSize === 'number' ? d.crewSize : 0,
   leaderName: (d.leaderName as string) ?? undefined,
@@ -90,7 +90,7 @@ const toRequest = (id: string, d: Record<string, unknown>): CrewRequest => ({
   accountEmail: (d.accountEmail as string) ?? undefined,
 });
 
-/** Every request from this barangay, newest first (officials and the Captain see each other's). */
+/** Every request from this barangay, newest first (officials see each other's). */
 export function subscribeToBarangayCrewRequests(
   barangayId: string,
   onData: (requests: CrewRequest[]) => void,

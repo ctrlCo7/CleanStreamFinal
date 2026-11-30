@@ -4,7 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Alert, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../hooks/useTheme';
 import { ThemeColors } from '../../constants/theme';
-import { subscribeToConversations, getOrCreateAdminConversation, sendMessage, barangayInboxKey } from '../../services/messagingService';
+import { subscribeToConversations, getOrCreateBarangayConversation, sendMessage, barangayInboxKey } from '../../services/messagingService';
 import { BarangayPickerSheet } from '../../components/common/BarangayPickerSheet';
 import { useMessageBarangay } from '../../hooks/useMessageBarangay';
 import { useAppSelector } from '../../store/hooks';
@@ -51,15 +51,19 @@ export default function CitizenMessagesScreen() {
     if (!user?.uid || contactingAdmin) return;
     setContactingAdmin(true);
     try {
-      const result = await getOrCreateAdminConversation(user.uid, `${user.firstName} ${user.lastName}`, 'citizen', user.barangayId);
-      if (!result) {
-        Alert.alert('No Barangay Captain yet', 'Your barangay has no Barangay Captain account yet. You can still message your barangay’s officials.');
+      // Goes to the shared inbox of your own barangay: every Barangay Official there sees it.
+      if (!user.barangayId) {
+        Alert.alert('No barangay set', 'Your account has no barangay yet. Use "Message a barangay" to choose one.');
         return;
       }
-      if (prefill) {
-        await sendMessage(result.conversationId, user.uid, `${user.firstName} ${user.lastName}`, 'citizen', result.adminUid, prefill);
-      }
-      navigation.navigate('CitizenChat', { conversationId: result.conversationId, participantName: result.adminName });
+      const name = `${user.firstName} ${user.lastName}`.trim() || 'Resident';
+      const barangayName = user.barangay || user.barangayId;
+      const conversationId = await getOrCreateBarangayConversation(
+        { uid: user.uid, name, role: user.role }, { id: user.barangayId, name: barangayName },
+      );
+      const inbox = barangayInboxKey(user.barangayId);
+      if (prefill) await sendMessage(conversationId, user.uid, name, 'citizen', inbox, prefill);
+      navigation.navigate('CitizenChat', { conversationId, participantName: `Brgy. ${barangayName}`, receiverId: inbox });
     } catch {
       Alert.alert('Couldn’t open chat', 'Please try again.');
     } finally {
@@ -98,12 +102,12 @@ export default function CitizenMessagesScreen() {
         {conversations.length === 0 && (
           <TouchableOpacity style={styles.convItem} onPress={() => messageAdmin()} disabled={contactingAdmin} activeOpacity={0.85}>
             <View style={[styles.avatar, { backgroundColor: colors.tealLight }]}>
-              <Text style={[styles.avatarText, { color: colors.tealDark }]}>AD</Text>
+              <Text style={[styles.avatarText, { color: colors.tealDark }]}>BO</Text>
             </View>
             <View style={styles.convBody}>
-              <Text style={styles.convName}>Message your Barangay Captain</Text>
+              <Text style={styles.convName}>Message your Barangay Officials</Text>
               <Text style={styles.convPreview} numberOfLines={1}>
-                {contactingAdmin ? 'Opening…' : 'Start a conversation with the CleanStream admin team'}
+                {contactingAdmin ? 'Opening…' : 'Start a conversation with your barangay'}
               </Text>
             </View>
           </TouchableOpacity>
@@ -144,7 +148,7 @@ export default function CitizenMessagesScreen() {
 
         {/* Quick messages panel */}
         <View style={styles.quickPanel}>
-          <Text style={styles.quickPanelTitle}>Quick message to your Barangay Captain</Text>
+          <Text style={styles.quickPanelTitle}>Quick message to your Barangay Officials</Text>
           <View style={styles.quickChips}>
             {QUICK_MESSAGES.map((msg) => (
               <TouchableOpacity

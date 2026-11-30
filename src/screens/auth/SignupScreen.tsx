@@ -26,8 +26,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Signup'>;
 function buildRoles(colors: ThemeColors) {
   return [
     { id: 'citizen' as UserRole, label: 'Citizen', bg: colors.tealLight, textColor: colors.tealDark },
-    { id: 'admin' as UserRole, label: 'Barangay Captain', bg: colors.blueBg, textColor: colors.blueText },
-    { id: 'barangay' as UserRole, label: 'Barangay', bg: colors.purpleBg, textColor: colors.purpleText },
+    { id: 'barangay' as UserRole, label: 'Barangay Officials', bg: colors.purpleBg, textColor: colors.purpleText },
   ];
 }
 
@@ -46,7 +45,6 @@ export default function SignupScreen({ navigation }: Props) {
   const [pickingBarangay, setPickingBarangay] = useState(false);
   const [employeeId, setEmployeeId] = useState('');
   const [phone, setPhone] = useState('');
-  const [agency, setAgency] = useState('');
 
   const selectedBarangay = CEBU_BARANGAYS.find((b) => b.id === barangayId);
 
@@ -75,17 +73,13 @@ export default function SignupScreen({ navigation }: Props) {
       Alert.alert('Employee ID required', 'Please enter your BSP employee ID.');
       return;
     }
-    if (role === 'admin' && !employeeId.trim()) {
-      Alert.alert('Employee ID required', 'Please enter your employee ID.');
-      return;
-    }
     const normalizedPhone = normalizePhone(phone);
     if (needsId && !normalizedPhone) {
-      Alert.alert('Contact number required', 'Enter a Philippine mobile or landline number, e.g. 0917 123 4567. Crews and your Barangay Captain use it to reach you.');
+      Alert.alert('Contact number required', 'Enter a Philippine mobile or landline number, e.g. 0917 123 4567. Crews and your fellow officials use it to reach you.');
       return;
     }
     if (needsId && !evidence) {
-      Alert.alert('Verify your identity', 'Admin and Barangay Official accounts need a photo of a valid ID and a few selfies so the Super Admin can confirm it is you.');
+      Alert.alert('Verify your identity', 'Barangay Officials accounts need a photo of a valid ID and a few selfies so the Super Admin can confirm it is you.');
       return;
     }
     dispatch(clearError());
@@ -99,7 +93,7 @@ export default function SignupScreen({ navigation }: Props) {
         barangay: selectedBarangay?.name,
         barangayId: selectedBarangay?.id,
         employeeId,
-        agency,
+        agency: '',
         evidence: needsId ? evidence ?? undefined : undefined,
         phone: needsId ? normalizedPhone ?? undefined : undefined,
       }),
@@ -107,7 +101,7 @@ export default function SignupScreen({ navigation }: Props) {
     if (register.fulfilled.match(result)) {
       clearIdentityDraft();
       // Stay signed in: the app now shows "Confirm your email" (and, for officials and
-      // Captains, the ID review screen after that). Nothing else to do here.
+      // officials, the ID review screen after that). Nothing else to do here.
       if (needsId) {
         Alert.alert('Account created', 'First confirm your email with the link we sent. Your ID is with the Super Admin for review, and you will get access once it is approved.');
       }
@@ -183,19 +177,6 @@ export default function SignupScreen({ navigation }: Props) {
           </View>
         )}
 
-        {role === 'admin' && (
-          <>
-            <View style={styles.field}>
-              <Text style={styles.fieldLabel}>Employee ID</Text>
-              <TextInput style={styles.input} placeholder="CENRO-2024-XXXX" placeholderTextColor={colors.textHint} value={employeeId} onChangeText={setEmployeeId} />
-            </View>
-            <View style={styles.field}>
-              <Text style={styles.fieldLabel}>Agency (optional)</Text>
-              <TextInput style={styles.input} placeholder="CENRO, Cebu City" placeholderTextColor={colors.textHint} value={agency} onChangeText={setAgency} />
-            </View>
-          </>
-        )}
-
         {needsId && (
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>Contact number</Text>
@@ -207,7 +188,7 @@ export default function SignupScreen({ navigation }: Props) {
           <View style={styles.idBox}>
             <Text style={styles.idTitle}>Identity verification</Text>
             <Text style={styles.idText}>
-              To protect the system, {role === 'admin' ? 'Barangay Captain' : 'Barangay Official'} accounts must be verified. You’ll photograph a valid government ID and take three quick selfies. The Super Admin checks that the face on the ID is yours before your account is approved.
+              To protect the system, Barangay Officials accounts must be verified. You’ll photograph a valid government ID and take three quick selfies. The Super Admin compares them with your ID before your account is approved.
             </Text>
             {evidence ? (
               <Text style={styles.idDone}>✓ {idTypeLabel(evidence.idType)} and selfies captured</Text>

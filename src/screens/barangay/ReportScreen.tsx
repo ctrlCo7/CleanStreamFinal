@@ -183,7 +183,7 @@ export default function BarangayReportScreen() {
         selected ?? undefined,
       );
 
-      // The service tells this barangay's Captain (louder when an issue was found) and logs it.
+      // The service tells this barangay's other officials (louder when an issue was found) and logs it.
       const issue = isIssueCondition(condition);
       const cpName = selected?.name;
       const cpId = selected?.id;
@@ -199,14 +199,14 @@ export default function BarangayReportScreen() {
           // An environmental issue: offer to file an incident report for verification and action.
           Alert.alert(
             '⚠️ Issue detected',
-            'Your inspection was saved and the Barangay Captain was alerted. File an incident report so it is verified and a cleanup can be scheduled?',
+            'Your inspection was saved and your fellow officials were alerted. File an incident report so it is verified and a cleanup can be scheduled?',
             [
               { text: 'Later', style: 'cancel' },
               { text: 'File incident report', onPress: () => navigation.navigate('CitizenReport', { fromCheckpointId: cpId, checkpointName: cpName, notes: issueNotes }) },
             ],
           );
         } else {
-          Alert.alert('Inspection completed', 'Your inspection was saved and the Barangay Captain was notified.');
+          Alert.alert('Inspection completed', 'Your inspection was saved and your fellow officials were notified.');
         }
       }, 1500);
     } catch {

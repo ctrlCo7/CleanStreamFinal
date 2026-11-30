@@ -1,5 +1,5 @@
 /**
- * Platform-free checks for the identity step of Admin / Barangay Official sign-up: is this
+ * Platform-free checks for the identity step of Barangay Officials sign-up: is this
  * a usable ID photo, did each selfie challenge actually happen, does the name on the ID
  * match. Kept free of React Native imports so it can be tested in Node.
  *

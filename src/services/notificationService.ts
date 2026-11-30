@@ -20,7 +20,7 @@ import { sendPush } from './pushService';
 
 /** Every notification is signed with whoever sent it (the security rules require it). */
 const sender = () => auth.currentUser?.uid ?? '';
-import { Notification, NotificationType, SeverityLevel, UserRole } from '../types';
+import { Notification, NotificationType, SeverityLevel, StoredRole } from '../types';
 
 const COL = 'notifications';
 
@@ -243,7 +243,7 @@ export const clearUserFcmToken = async (userId: string): Promise<void> => {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 export const getNotificationRecipientsByRole = async (
-  roles: Array<UserRole | 'all'>,
+  roles: Array<StoredRole | 'all'>,
   barangayId?: string,
 ): Promise<string[]> => {
   if (roles.includes('all')) {
@@ -259,7 +259,7 @@ export const getNotificationRecipientsByRole = async (
     return snap.docs.map((d) => d.id);
   } catch (e) {
     // Citizens may not read other people's profiles. To reach a barangay's officials or
-    // Captain (e.g. about their new report) they use the staff directory instead.
+    // official (e.g. about their new report) they use the staff directory instead.
     const staffRoles = roles.filter((r) => r === 'barangay' || r === 'admin');
     if (barangayId && staffRoles.length) return staffOf(barangayId, staffRoles);
     throw e;

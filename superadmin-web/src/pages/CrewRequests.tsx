@@ -30,7 +30,7 @@ const prefillFor = (r: CrewRequest): AccountPrefill => ({
 });
 
 /**
- * Requests from barangay officials and Captains for a cleanup team (crew) account. The Super
+ * Requests from Barangay Officials for a cleanup team (crew) account. The Super
  * Admin creates the account from the request (the form is filled in from it) or declines it.
  */
 export function CrewRequests() {
@@ -79,7 +79,7 @@ export function CrewRequests() {
       <header className="page-head">
         <div>
           <h1>Cleanup team requests</h1>
-          <p className="muted">Barangay officials and Captains ask here for a cleanup crew account. Create it from the request, or decline with a reason; they're notified in the app either way.</p>
+          <p className="muted">Barangay Officials ask here for a cleanup crew account. Create it from the request, or decline with a reason; they're notified in the app either way.</p>
         </div>
         {alertsState === 'default' && <button className="btn" onClick={() => void enableAlerts()}>Turn on desktop alerts</button>}
         {alertsState === 'granted' && <span className="muted small">Desktop alerts on</span>}
@@ -107,7 +107,7 @@ export function CrewRequests() {
               </div>
               <dl className="facts">
                 <div><dt>Workers</dt><dd>{r.crewSize}</dd></div>
-                <div><dt>Requested by</dt><dd>{r.requestedByName} ({r.requestedByRole === 'admin' ? 'Barangay Captain' : 'Barangay Official'})</dd></div>
+                <div><dt>Requested by</dt><dd>{r.requestedByName} (Barangay Officials)</dd></div>
                 <div><dt>Sent</dt><dd>{formatDateTime(r.createdAt)}</dd></div>
                 {r.leaderName && <div><dt>Crew leader</dt><dd>{r.leaderName}</dd></div>}
                 {r.leaderEmail && <div><dt>Leader email</dt><dd>{r.leaderEmail}</dd></div>}

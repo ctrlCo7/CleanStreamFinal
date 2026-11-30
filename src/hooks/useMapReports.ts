@@ -27,7 +27,7 @@ const explain = (e: Error & { code?: string }): string => {
  * Real-time Firestore subscription for map markers: the barangay's open reports, plus the
  * person's own reports wherever they were filed (older reports may carry no barangay, and
  * would otherwise never show). Only reports with a GPS position are mapped, and cleaned-up
- * ones (confirmed by the Captain) drop off. A failed query is reported, never shown as
+ * ones (confirmed by an official) drop off. A failed query is reported, never shown as
  * "0 reports".
  */
 export function useMapReports(): UseMapReportsResult {

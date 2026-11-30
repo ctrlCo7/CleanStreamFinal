@@ -1,6 +1,6 @@
 import { NotificationBell } from '../../components/common/NotificationBell';
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -15,7 +15,6 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { BarangayTabParamList, RootStackParamList, WasteReport, CleanupEvent, Announcement } from '../../types';
 import { subscribeToBarangayReports } from '../../services/reportsService';
 import { subscribeToUpcomingEvents } from '../../services/cleanupEventService';
-import { getOrCreateAdminConversation } from '../../services/messagingService';
 import { subscribeToAnnouncements } from '../../services/announcementService';
 import { subscribeToBarangayTasks } from '../../services/cleanupTaskService';
 import { schedulesNeedingNewProposal } from '../../services/scheduleConflicts';
@@ -40,10 +39,12 @@ export default function BarangayDashboardScreen() {
 
   const [barangayReports, setBarangayReports] = useState<WasteReport[]>([]);
   const [events, setEvents] = useState<CleanupEvent[]>([]);
-  const [messagingAdmin, setMessagingAdmin] = useState(false);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  // Tasks that wait on this official: declined by the crew, or finished but not yet confirmed.
+  // Tasks that wait on the officials: needing a new schedule, finished but not yet confirmed,
+  // or proposed before the Captain role was merged into Barangay Officials.
   const [needsYouCount, setNeedsYouCount] = useState(0);
+  const [toConfirmCount, setToConfirmCount] = useState(0);
+  const [proposedCount, setProposedCount] = useState(0);
   const [checkpoints, setCheckpoints] = useState<ManagedCheckpoint[]>([]);
 
   useEffect(() => {
@@ -60,9 +61,11 @@ export default function BarangayDashboardScreen() {
   useEffect(() => {
     if (!myBarangayId) return;
     const unsub = subscribeToBarangayTasks(myBarangayId, (tasks) => {
-      // Schedules that need a new proposal: declined for a conflict, rejected by the Captain, or turned down by the crew.
+      // Schedules that need a new one: declined for a conflict, rejected, or turned down by the crew.
       // Only reports that don't already have a newer schedule, counted once each.
       setNeedsYouCount(schedulesNeedingNewProposal(tasks).length);
+      setToConfirmCount(tasks.filter((t) => t.status === 'completed' && !t.confirmedAt).length);
+      setProposedCount(tasks.filter((t) => t.status === 'proposed').length);
     });
     return unsub;
   }, [myBarangayId]);
@@ -87,7 +90,7 @@ export default function BarangayDashboardScreen() {
     return unsub;
   }, []);
 
-  // The Barangay Captain's instructions to this barangay's officials (older ones may target all barangays)
+  // Instructions officials posted for this barangay's officials (older ones may target all barangays)
   useEffect(() => {
     const unsub = subscribeToAnnouncements('barangay', (all) => {
       const relevant = myBarangayId
@@ -119,31 +122,15 @@ export default function BarangayDashboardScreen() {
     .filter((e) => !myBarangayId || e.barangayId === myBarangayId || e.barangay === myBarangay)
     .slice(0, 3);
 
-  const handleMessageAdmin = async () => {
-    if (!user?.uid || messagingAdmin) return;
-    setMessagingAdmin(true);
-    try {
-      const result = await getOrCreateAdminConversation(user.uid, `${user.firstName} ${user.lastName}`, 'barangay', user.barangayId);
-      if (!result) {
-        Alert.alert('No Barangay Captain yet', 'Your barangay has no Barangay Captain account yet. Ask the Super Admin to add one.');
-        return;
-      }
-      navigation.navigate('BarangayChat', { conversationId: result.conversationId, participantName: result.adminName });
-    } catch {
-      Alert.alert('Couldn’t open chat', 'Please try again.');
-    } finally {
-      setMessagingAdmin(false);
-    }
-  };
-
   const doneToday = todayList.filter((c) => isInspectedToday(c)).length;
-  const attention = criticalCount + pendingReviewCount + needsYouCount;
+  const approvalsCount = toConfirmCount + proposedCount;
+  const attention = criticalCount + pendingReviewCount + needsYouCount + approvalsCount;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScreenHeader
         title={`${greetingFor()}, ${user?.firstName || 'Official'}`}
-        subtitle={`Brgy. ${myBarangay} · Barangay official`}
+        subtitle={`Brgy. ${myBarangay} · Barangay Officials`}
         right={<NotificationBell />}
       />
 
@@ -182,11 +169,23 @@ export default function BarangayDashboardScreen() {
             {needsYouCount > 0 && (
               <AlertStrip
                 icon="🚛"
-                title={`${needsYouCount} cleanup schedule${needsYouCount === 1 ? '' : 's'} need${needsYouCount === 1 ? 's' : ''} a new proposal`}
-                sub="Declined for a conflict, rejected by the Captain, or turned down by the crew"
+                title={`${needsYouCount} cleanup${needsYouCount === 1 ? '' : 's'} need${needsYouCount === 1 ? 's' : ''} a new schedule`}
+                sub="Declined for a conflict, rejected, or turned down by the crew"
                 color={colors.tealDark}
                 bg={colors.tealLight}
                 onPress={() => navigation.navigate('BarangayCrewTasks')}
+              />
+            )}
+            {approvalsCount > 0 && (
+              <AlertStrip
+                icon="✅"
+                title={toConfirmCount > 0
+                  ? `${toConfirmCount} finished cleanup${toConfirmCount === 1 ? '' : 's'} to confirm`
+                  : `${proposedCount} schedule${proposedCount === 1 ? '' : 's'} waiting for approval`}
+                sub="Check the crew's photos and close the report"
+                color={colors.blueText}
+                bg={colors.blueBg}
+                onPress={() => navigation.navigate('AdminApprovals', toConfirmCount > 0 ? { tab: 'completed' } : undefined)}
               />
             )}
           </View>
@@ -235,11 +234,15 @@ export default function BarangayDashboardScreen() {
         <ActionGrid
           tiles={[
             { icon: '📝', label: 'Review reports', sub: pendingReviewCount ? `${pendingReviewCount} waiting` : 'Verify what residents sent', tint: colors.amberText, tintBg: colors.amberBg, onPress: () => navigation.navigate('BarangayVerify'), badge: pendingReviewCount },
-            { icon: '🚛', label: 'Cleanup schedules', sub: 'Propose and follow', tint: colors.tealDark, tintBg: colors.tealLight, onPress: () => navigation.navigate('BarangayCrewTasks'), badge: needsYouCount },
+            { icon: '🚛', label: 'Cleanup schedules', sub: 'Schedule and follow', tint: colors.tealDark, tintBg: colors.tealLight, onPress: () => navigation.navigate('BarangayCrewTasks'), badge: needsYouCount },
+            { icon: '👷', label: 'Request a cleanup crew', sub: 'Ask the Super Admin for a crew account', tint: colors.tealDark, tintBg: colors.tealLight, onPress: () => navigation.navigate('RequestCrew') },
             { icon: '📅', label: 'Schedule', sub: 'Cleanups and events', tint: colors.brgyDark, tintBg: colors.brgyLight, onPress: () => navigation.navigate('BarangaySchedule', {}) },
-            { icon: '⏰', label: 'Daily alarm', sub: 'Waterway check reminder', tint: colors.brgyDark, tintBg: colors.brgyLight, onPress: () => navigation.navigate('BarangayAlarms') },
+            { icon: '✅', label: 'Approve & confirm', sub: 'Close finished cleanups', tint: colors.blueText, tintBg: colors.blueBg, onPress: () => navigation.navigate('AdminApprovals', toConfirmCount > 0 ? { tab: 'completed' } : undefined), badge: approvalsCount },
+            { icon: '🔔', label: 'Alerts', sub: 'High and critical reports', tint: colors.redText, tintBg: colors.redBg, onPress: () => navigation.navigate('AdminAlerts'), badge: criticalCount },
+            { icon: '📊', label: 'Analytics', sub: 'Trends and export', tint: colors.blueText, tintBg: colors.blueBg, onPress: () => navigation.navigate('AdminAnalytics') },
+            { icon: '📋', label: 'Checkpoint reports', sub: 'Verify inspections', tint: colors.tealDark, tintBg: colors.tealLight, onPress: () => navigation.navigate('CheckpointReports') },
+            { icon: '⏰', label: 'Daily alarm', sub: 'Set the waterway check time', tint: colors.brgyDark, tintBg: colors.brgyLight, onPress: () => navigation.navigate('AdminCheckpointAlarms') },
             ...(features.cleanupEvents ? [{ icon: '🤝', label: 'Plan a volunteer cleanup', sub: 'Invite residents', tint: colors.greenText, tintBg: colors.greenBg, onPress: () => navigation.navigate('BarangayCreateEvent') }] : []),
-            ...(features.messaging ? [{ icon: '💬', label: messagingAdmin ? 'Opening…' : 'Message your Captain', sub: 'Ask or report a problem', tint: colors.blueText, tintBg: colors.blueBg, onPress: handleMessageAdmin, disabled: messagingAdmin }] : []),
           ]}
         />
 
@@ -251,10 +254,10 @@ export default function BarangayDashboardScreen() {
           </>
         )}
 
-        {/* Latest instructions from the Admin */}
+        {/* Latest instructions posted by the barangay's officials */}
         {features.announcements && announcements.length > 0 && (
           <>
-            <SectionHead title="From your Barangay Captain" />
+            <SectionHead title="Instructions for officials" />
             <Card style={styles.listCard}>
               {announcements.map((a, i) => (
                 <ListRow

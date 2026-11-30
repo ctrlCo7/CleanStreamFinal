@@ -39,7 +39,7 @@ export const logActivity = async (
 
 /**
  * Records an action in a barangay's activity log (who did what, when), which that
- * barangay's Captain and the Super Admin can review. Never throws: logging must not
+ * barangay's official and the Super Admin can review. Never throws: logging must not
  * block the action itself.
  */
 export const logBarangayActivity = async (e: {
@@ -69,7 +69,7 @@ export const logBarangayActivity = async (e: {
   }
 };
 
-/** A barangay's recent activity, newest first (the Captain's activity log). */
+/** A barangay's recent activity, newest first (an official's activity log). */
 export const subscribeToBarangayActivity = (
   barangayId: string,
   callback: (logs: ActivityLog[]) => void,

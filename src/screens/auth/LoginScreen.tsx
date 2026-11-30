@@ -9,7 +9,7 @@ import {
   Text, TextInput, TouchableOpacity,
   View,
 } from 'react-native';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { useTheme } from '../../hooks/useTheme';
 import { ThemeColors } from '../../constants/theme';
 import { clearError, login } from '../../store/authSlice';
@@ -33,20 +33,8 @@ function buildRoles(colors: ThemeColors) {
       ),
     },
     {
-      id: 'admin' as UserRole,
-      label: 'Captain',
-      bg: colors.blueBg,
-      textColor: colors.blueText,
-      icon: (
-        <Svg width={18} height={18} viewBox="0 0 16 16" fill="none">
-          <Rect x="2" y="8" width="12" height="7" rx="1" stroke={colors.blueText} strokeWidth="1.8" strokeLinecap="round" />
-          <Path d="M5 8V6a3 3 0 0 1 6 0v2" stroke={colors.blueText} strokeWidth="1.8" strokeLinecap="round" />
-        </Svg>
-      ),
-    },
-    {
       id: 'barangay' as UserRole,
-      label: 'Barangay',
+      label: 'Barangay Officials',
       bg: colors.purpleBg,
       textColor: colors.purpleText,
       icon: (

@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../../hooks/useTheme';
 import { ThemeColors } from '../../constants/theme';
-import { AIAnalysisResult, CleanupTask, RootStackParamList } from '../../types';
+import { CleanupTask, RootStackParamList } from '../../types';
 import { useAppSelector } from '../../store/hooks';
 import { BackIcon } from '../../components/common/TabIcons';
 import { Badge } from '../../components/common/Badge';
@@ -18,9 +18,6 @@ import {
   subscribeToTask, respondToTask, startTask, addPhotoToTask, finishTask, confirmTaskCompleted, recordWorkOnBehalf,
 } from '../../services/crewService';
 import { captureTaskPhoto } from '../../services/taskPhotoCapture';
-import { getReportById } from '../../services/reportsService';
-import { VERDICT_TEXT, compareCleanup } from '../../services/cleanupComparison';
-import { formatVolume } from '../../utils/units';
 import { isApproximate, precisionLabel } from '../../utils/locationPrecision';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CleanupTaskDetail'>;
@@ -44,14 +41,6 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
   const [kg, setKg] = useState('');
   const [notes, setNotes] = useState('');
   const [viewing, setViewing] = useState<string | null>(null);
-  const [reportAi, setReportAi] = useState<AIAnalysisResult | undefined>();
-
-  // The original report's analysis is the "before" when no before photo was analyzed.
-  const reportId = task?.reportId;
-  useEffect(() => {
-    if (!reportId) return;
-    getReportById(reportId).then((r) => setReportAi(r?.aiAnalysis)).catch(() => undefined);
-  }, [reportId]);
 
   useEffect(() => {
     setLoading(true);
@@ -66,10 +55,9 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
   }, [taskId]);
 
   const isLeader = !!user && !!task && task.assignedTeamId === user.uid;
+  // The report's own Barangay Officials schedule, record and confirm its cleanup.
   const isOfficial = !!user && !!task && !isLeader
-    && (user.role === 'admin' || (user.role === 'barangay' && !!user.barangayId && user.barangayId === task.barangayId));
-  // Finalizing a cleanup (recording it done, confirming it) is the Barangay Captain's alone.
-  const isCaptain = isOfficial && user?.role === 'admin';
+    && user.role === 'barangay' && !!user.barangayId && user.barangayId === task.barangayId;
 
   const Header = (
     <View style={styles.header}>
@@ -179,13 +167,13 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
   const finish = () => {
     const parsed = parseKg();
     if (!parsed.ok) return;
-    Alert.alert('Finish this task?', 'The Barangay Captain will be told and will check your photos.', [
+    Alert.alert('Finish this task?', 'Your Barangay Officials will be told and will check your photos.', [
       { text: 'Not yet', style: 'cancel' },
       {
         text: 'Finish task',
         onPress: () => run(
           () => finishTask(task, user, { notes, wasteCollectedKg: parsed.value }),
-          { title: 'Task finished', body: 'Thank you! The Barangay Captain will review your photos and confirm.' },
+          { title: 'Task finished', body: 'Thank you! Your Barangay Officials will review your photos and confirm.' },
         ),
       },
     ]);
@@ -225,7 +213,7 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
 
   const isOpen = task.status === 'assigned' || task.status === 'accepted' || task.status === 'in_progress';
   const hasAfter = task.afterPhotoURLs.length > 0;
-  const showPhotoInputs = (isLeader && task.status === 'in_progress') || (isCaptain && isOpen);
+  const showPhotoInputs = (isLeader && task.status === 'in_progress') || (isOfficial && isOpen);
 
   const Btn = ({ label, onPress, kind = 'primary', disabled }: {
     label: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; disabled?: boolean;
@@ -246,21 +234,16 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
     );
   };
 
-  const Photos = ({ title, urls, phase }: { title: string; urls: string[]; phase: Phase }) => {
-    if (urls.length === 0 && uploading !== phase) {
-      return (
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>{title}</Text>
-          <Text style={styles.muted}>No photos yet.</Text>
-        </View>
-      );
-    }
-    return (
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>{title}</Text>
+  // One labeled row of photos (before or after). Tap a photo to see it full size.
+  const PhotoStrip = ({ label, urls, phase }: { label: string; urls: string[]; phase: Phase }) => (
+    <View style={styles.strip}>
+      <Text style={[styles.stripLabel, phase === 'after' && { color: colors.tealDark }]}>{label}</Text>
+      {urls.length === 0 && uploading !== phase ? (
+        <View style={[styles.thumb, styles.thumbEmpty]}><Text style={styles.thumbEmptyText}>No photo yet</Text></View>
+      ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
           {urls.map((u) => (
-            <TouchableOpacity key={u} onPress={() => setViewing(u)} accessibilityLabel={`${title}, tap to enlarge`}>
+            <TouchableOpacity key={u} onPress={() => setViewing(u)} accessibilityLabel={`${label} photo, tap to enlarge`}>
               <Image source={{ uri: u }} style={styles.thumb} />
             </TouchableOpacity>
           ))}
@@ -271,9 +254,9 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
             </View>
           )}
         </ScrollView>
-      </View>
-    );
-  };
+      )}
+    </View>
+  );
 
   const InputsCard = (title: string, hint?: string) => (
     <View style={styles.card}>
@@ -383,50 +366,17 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
             </View>
           )}
 
-          {(task.beforePhotoURLs.length > 0 || uploading === 'before' || isOpen) && (
-            <Photos title="Before photos" urls={task.beforePhotoURLs} phase="before" />
+          {/* The crew's before and after photos, for the crew and the barangay's officials alike. */}
+          {(task.beforePhotoURLs.length > 0 || hasAfter || !!uploading || isOpen || task.status === 'completed') && (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Before and after</Text>
+              <PhotoStrip label="Before" urls={task.beforePhotoURLs} phase="before" />
+              <PhotoStrip label="After" urls={task.afterPhotoURLs} phase="after" />
+              {isOfficial && task.status === 'completed' && !task.confirmedAt && (
+                <Text style={styles.muted}>Compare the photos, then confirm below.</Text>
+              )}
+            </View>
           )}
-          {(hasAfter || uploading === 'after' || task.status === 'in_progress' || task.status === 'completed') && (
-            <Photos title="After photos" urls={task.afterPhotoURLs} phase="after" />
-          )}
-
-          {hasAfter && (() => {
-            const cmp = compareCleanup(task.beforeAnalysis, task.afterAnalysis, reportAi);
-            const tone = cmp.verdict === 'clean' || cmp.verdict === 'mostly' ? colors.tealDark
-              : cmp.verdict === 'partial' ? colors.amberText : cmp.verdict === 'little' ? colors.redText : colors.textMuted;
-            return (
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>Cleanup result (AI)</Text>
-                {!task.afterAnalysis ? (
-                  <Text style={styles.cmpNote}>The AI result appears here shortly after the after photo is added. If it never does, the AI couldn't run on the phone that took the photo.</Text>
-                ) : (
-                  <>
-                    <View style={styles.cmpRow}>
-                      <View style={styles.cmpCol}>
-                        <Text style={styles.cmpLabel}>Before{cmp.before?.source === 'report' ? ' (report)' : ''}</Text>
-                        <Text style={styles.cmpValue}>{cmp.before ? `${cmp.before.objectCount} ${cmp.before.objectCount === 1 ? 'item' : 'items'}` : '—'}</Text>
-                        <Text style={styles.cmpSub}>{cmp.before ? formatVolume(cmp.before.volumeM3) : ''}</Text>
-                      </View>
-                      <Text style={styles.cmpArrow}>→</Text>
-                      <View style={styles.cmpCol}>
-                        <Text style={styles.cmpLabel}>After</Text>
-                        <Text style={styles.cmpValue}>{cmp.after ? `${cmp.after.objectCount} ${cmp.after.objectCount === 1 ? 'item' : 'items'}` : '—'}</Text>
-                        <Text style={styles.cmpSub}>{cmp.after ? formatVolume(cmp.after.volumeM3) : ''}</Text>
-                      </View>
-                      {cmp.removedPct !== undefined && (
-                        <View style={[styles.cmpCol, { alignItems: 'flex-end' }]}>
-                          <Text style={styles.cmpLabel}>Removed</Text>
-                          <Text style={[styles.cmpValue, { color: tone }]}>{cmp.removedPct}%</Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text style={[styles.cmpVerdict, { color: tone }]}>{VERDICT_TEXT[cmp.verdict]}</Text>
-                    <Text style={styles.cmpNote}>Counts what the AI can see in the photos. Check the photos yourself before confirming.</Text>
-                  </>
-                )}
-              </View>
-            );
-          })()}
 
           {isLeader && task.status === 'in_progress' && (
             <View style={styles.card}>
@@ -448,24 +398,24 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
 
           {isLeader && task.status === 'completed' && !task.confirmedAt && (
             <View style={[styles.card, { backgroundColor: colors.amberBg }]}>
-              <Text style={[styles.body2, { color: colors.amberText, fontWeight: '600' }]}>Waiting for the Barangay Captain to confirm.</Text>
+              <Text style={[styles.body2, { color: colors.amberText, fontWeight: '600' }]}>Waiting for a Barangay Official to confirm.</Text>
             </View>
           )}
 
           {/* Schedule approval state (before the crew ever sees it) */}
           {task.status === 'proposed' && (
             <View style={[styles.card, { backgroundColor: colors.amberBg }]}>
-              <Text style={[styles.sectionTitle, { color: colors.amberText }]}>Waiting for the Barangay Captain's approval</Text>
+              <Text style={[styles.sectionTitle, { color: colors.amberText }]}>Waiting for approval</Text>
               <Text style={[styles.body2, { color: colors.amberText }]}>
                 Proposed by {task.assignedByName}. It passed the automatic conflict check; the crew is told once it's approved.
               </Text>
-              {isCaptain && <Btn label="Review in Cleanup approvals" onPress={() => navigation.navigate('AdminApprovals')} />}
+              {isOfficial && <Btn label="Review in Approve & confirm" onPress={() => navigation.navigate('AdminApprovals')} />}
             </View>
           )}
           {(task.status === 'declined' || task.status === 'rejected') && (
             <View style={[styles.card, { backgroundColor: colors.redBg }]}>
               <Text style={[styles.sectionTitle, { color: colors.redText }]}>
-                {task.status === 'declined' ? 'Declined automatically: schedule conflict' : `Rejected by ${task.rejectedByName ?? 'the Barangay Captain'}`}
+                {task.status === 'declined' ? 'Declined automatically: schedule conflict' : `Rejected by ${task.rejectedByName ?? 'an official'}`}
               </Text>
               {task.status === 'declined'
                 ? (task.conflicts ?? []).map((c) => <Text key={c.taskId + c.message} style={[styles.body2, { color: colors.redText }]}>{c.message}</Text>)
@@ -475,15 +425,15 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
                   A free time: {formatDateKey(task.suggestedSlot.scheduledDate)}, {formatHHmm(task.suggestedSlot.startTime)}–{formatHHmm(task.suggestedSlot.endTime)}
                 </Text>
               )}
-              {isOfficial && <Btn label="Propose a different schedule" onPress={() => navigation.navigate('BarangayAssignCrew', { reportId: task.reportId })} />}
+              {isOfficial && <Btn label="Schedule a different time" onPress={() => navigation.navigate('BarangayAssignCrew', { reportId: task.reportId })} />}
             </View>
           )}
           {task.approvedByName && !['proposed', 'declined', 'rejected'].includes(task.status) && (
             <Text style={styles.hint}>✓ Schedule approved by {task.approvedByName}</Text>
           )}
 
-          {/* Official / admin actions */}
-          {isCaptain && isOpen && (
+          {/* Official actions */}
+          {isOfficial && isOpen && (
             <>
               <View style={styles.card}>
                 <Text style={styles.sectionTitle}>Crew has no phone or app?</Text>
@@ -501,13 +451,7 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
             </>
           )}
 
-          {isOfficial && !isCaptain && task.status === 'completed' && !task.confirmedAt && (
-            <View style={[styles.card, { backgroundColor: colors.amberBg }]}>
-              <Text style={[styles.body2, { color: colors.amberText, fontWeight: '600' }]}>Finished by the crew. Waiting for the Barangay Captain to confirm.</Text>
-            </View>
-          )}
-
-          {isCaptain && task.status === 'completed' && !task.confirmedAt && (
+          {isOfficial && task.status === 'completed' && !task.confirmedAt && (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>The crew says it is done</Text>
               <Text style={styles.muted}>Check the after photos above. If the area is clean, confirm it.</Text>
@@ -518,7 +462,7 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
           {isOfficial && task.status === 'cancelled' && (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>This crew can&apos;t do it</Text>
-              <Btn label={isCaptain ? 'Schedule another crew' : 'Propose another schedule'} onPress={() => navigation.navigate('BarangayAssignCrew', { reportId: task.reportId })} />
+              <Btn label='Schedule another crew' onPress={() => navigation.navigate('BarangayAssignCrew', { reportId: task.reportId })} />
             </View>
           )}
 
@@ -597,14 +541,10 @@ export default function CleanupTaskDetailScreen({ navigation, route }: Props) {
 
 const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.grayBg },
-  cmpRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: Colors.grayBg, borderRadius: 12, padding: 12 },
-  cmpCol: { flex: 1, gap: 2 },
-  cmpArrow: { fontSize: 18, color: Colors.textHint },
-  cmpLabel: { fontSize: 11, color: Colors.textMuted },
-  cmpValue: { fontSize: 16, fontWeight: '700', color: Colors.textPrimary },
-  cmpSub: { fontSize: 11, color: Colors.textMuted },
-  cmpVerdict: { fontSize: 13, fontWeight: '700', marginTop: 4 },
-  cmpNote: { fontSize: 11, color: Colors.textMuted, lineHeight: 16 },
+  strip: { gap: 6 },
+  stripLabel: { fontSize: 11, fontWeight: '700', color: Colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 },
+  thumbEmpty: { alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: Colors.border },
+  thumbEmptyText: { fontSize: 11, color: Colors.textHint },
   header: { backgroundColor: Colors.white, paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   backBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: Colors.grayBg, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontSize: 16, fontWeight: '600', color: Colors.textPrimary },

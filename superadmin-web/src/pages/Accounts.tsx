@@ -84,7 +84,7 @@ export function Accounts() {
   };
 
   const editRoleLock = (a: Account): string | undefined => {
-    const other = a.role === 'admin' ? 'citizen' : 'admin';
+    const other = a.role === 'superadmin' ? 'citizen' : 'superadmin';
     const g = guardRoleChange(actor, a, other, accounts);
     return g.ok ? undefined : g.reason;
   };

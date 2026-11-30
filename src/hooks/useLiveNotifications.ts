@@ -16,7 +16,7 @@ const CHANNEL_ID = 'cleanstream-updates';
  * Firestore document; without this, staff never saw theirs. While the app is open or in the
  * background, each new one pops up as a phone notification (respecting the person's muted
  * categories and the Super Admin's push switch), and tapping it opens the right screen.
- * Officials and Captains are also listed in their barangay's staff directory, so residents'
+ * Officials are also listed in their barangay's staff directory, so residents'
  * reports reach them.
  *
  * Limitation: with the app fully closed nothing can pop up; that needs server push (Firebase

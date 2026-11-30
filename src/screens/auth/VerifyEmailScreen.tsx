@@ -17,7 +17,7 @@ const resendError = (e: unknown): string => {
 };
 
 /**
- * Shown to citizens, officials and Captains who signed themselves up, until they tap the link
+ * Shown to citizens, officialss who signed themselves up, until they tap the link
  * in the confirmation email. Checks again whenever they come back to the app (e.g. from Gmail).
  */
 export default function VerifyEmailScreen() {

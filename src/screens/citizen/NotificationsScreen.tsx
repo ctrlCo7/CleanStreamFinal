@@ -74,7 +74,7 @@ export default function CitizenNotificationsScreen() {
 
   const handlePress = (notif: Notification) => {
     if (!notif.read) markNotificationRead(notif.id).catch(() => null);
-    // The right screen for this person's role (an official opens the review, the Captain the approvals...).
+    // The right screen for this person's role (an official opens the review, an official the approvals...).
     const target = notificationTarget(notif, user?.role);
     if (target) (navigation.navigate as (s: string, p?: object) => void)(target.screen, target.params);
   };

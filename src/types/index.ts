@@ -1,7 +1,11 @@
 // ─── User & Auth ────────────────────────────────────────────────────────────
 
 // 'superadmin' accounts exist only for the web portal (superadmin-web/) and never use this app.
-export type UserRole = 'citizen' | 'barangay' | 'cleanup_team' | 'admin' | 'superadmin';
+// 'barangay' is the Barangay Officials role. There is no separate official any more:
+// older accounts stored as 'admin' are read as 'barangay' (see utils/roles.ts).
+export type UserRole = 'citizen' | 'barangay' | 'cleanup_team' | 'superadmin';
+/** A role value as it may be stored in Firestore, including the pre-merge 'admin'. */
+export type StoredRole = UserRole | 'admin';
 
 export interface User {
   uid: string;
@@ -301,7 +305,7 @@ export interface WasteReport {
   resolvedAt?: string;
   rejectionReason?: string;
   /**
-   * The finished cleanup, copied onto the report when the Captain confirms it, so the
+   * The finished cleanup, copied onto the report when an official confirms it, so the
    * person who reported it can see the before and after photos (they can't read tasks).
    */
   cleanupResult?: CleanupResult;
@@ -356,10 +360,10 @@ export interface Barangay {
 // ─── Cleanup Tasks ────────────────────────────────────────────────────────────
 
 /**
- * proposed  – an official proposed it; waiting for the Barangay Captain's approval
+ * proposed  – an official proposed it; waiting for an official's approval
  * declined  – declined automatically: it clashed with an approved cleanup (see `conflict`)
- * rejected  – the Captain rejected it (see `rejectionRemarks`)
- * assigned  – approved by the Captain; the crew has been told
+ * rejected  – an official rejected it (see `rejectionRemarks`)
+ * assigned  – approved by an official; the crew has been told
  * accepted / in_progress / completed / cancelled – the crew's progress
  */
 export type CleanupTaskStatus =
@@ -416,7 +420,7 @@ export interface CleanupTask {
   personnelCount: number;
   wasteCollectedKg?: number;
   declineReason?: string;
-  // Schedule approval (the Barangay Captain only)
+  // Schedule approval (an official only)
   approvedByUserId?: string;
   approvedByName?: string;
   approvedAt?: string;
@@ -562,7 +566,7 @@ export type ActivityEntityType = 'report' | 'task' | 'event' | 'user' | 'announc
 
 export interface ActivityLog {
   id: string;
-  /** The barangay it happened in, so its Captain can review it (activity log). */
+  /** The barangay it happened in, so its officials can review it (activity log). */
   barangayId?: string;
   userId: string;
   userName: string;
@@ -792,7 +796,6 @@ export type RootStackParamList = {
   CitizenEvents: undefined;
   CitizenEventDetail: { eventId: string };
   CitizenTabs: undefined;
-  AdminTabs: undefined;
   BarangayTabs: undefined;
   Map: { focusReport?: string };
   // Officials can open it from a checkpoint inspection that found an issue (filled in for them).
@@ -803,20 +806,21 @@ export type RootStackParamList = {
   CitizenNotifications: undefined;
   AdminSchedule: { reportId?: string };
   AdminAlerts: undefined;
-  AdminChat: { conversationId: string; participantName: string; reportTag?: string };
   BarangaySchedule: { reportId?: string };
   BarangayVerify: undefined;
   BarangayVerifyDetail: { reportId: string };
   BarangayChat: { conversationId: string; participantName: string; reportTag?: string; receiverId?: string; inboxKey?: string };
   BarangayAlarms: undefined;
   AdminCheckpointAlarms: undefined;
+  AdminAnalytics: undefined;
+  CheckpointReports: undefined;
   AdminApprovals: { tab?: 'pending' | 'approved' | 'rejected' | 'declined' | 'completed' } | undefined;
   RequestCrew: undefined;
   VerifyEmail: undefined;
 };
 
 // ─── Cleanup team account requests ────────────────────────────────────────────
-// An official or the Captain asks the Super Admin for a cleanup crew account for their
+// An official or an official asks the Super Admin for a cleanup crew account for their
 // barangay. The Super Admin (web portal) creates the account or declines with a reason.
 
 export type CrewRequestStatus = 'pending' | 'approved' | 'declined' | 'cancelled';
@@ -827,7 +831,7 @@ export interface CrewRequest {
   barangay: string;
   requestedBy: string;
   requestedByName: string;
-  requestedByRole: 'admin' | 'barangay';
+  requestedByRole: 'barangay';
   /** What the crew will be called, e.g. "Talamban Cleanup Crew 2". */
   teamName: string;
   crewSize: number;
@@ -851,14 +855,6 @@ export type CitizenTabParamList = {
   MapTab: undefined;
   CitizenMessages: undefined;
   CitizenProfile: undefined;
-};
-
-export type AdminTabParamList = {
-  AdminDashboard: undefined;
-  AdminAnalytics: undefined;
-  AdminHistory: undefined;
-  AdminMessages: undefined;
-  AdminProfile: undefined;
 };
 
 export type CleanupTabParamList = {

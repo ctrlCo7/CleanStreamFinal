@@ -8,7 +8,7 @@ import { AccountFormInput, NewAccountInput, fullName, needsBarangay } from './ac
 import { barangayById, resolveBarangay } from './barangays';
 import { normalizePhone } from './phone';
 import { auth, db, withSecondaryAuth } from './firebase';
-import { Account, Actor, AuditAction, AuditEntry, ClientChecks, ROLES, ROLE_LABELS, Role, Verification } from './types';
+import { Account, Actor, AuditAction, AuditEntry, ClientChecks, ROLE_LABELS, Verification, readRole } from './types';
 
 // ─── Reading ─────────────────────────────────────────────────────────────────
 
@@ -30,7 +30,7 @@ export const toAccount = (id: string, d: Record<string, unknown>): Account => ({
   email: str(d.email) ?? '',
   firstName: str(d.firstName) ?? '',
   lastName: str(d.lastName) ?? '',
-  role: ROLES.includes(d.role as Role) ? (d.role as Role) : 'citizen',
+  role: readRole(d.role, 'citizen'),
   barangay: str(d.barangay),
   barangayId: str(d.barangayId),
   employeeId: str(d.employeeId),
@@ -266,14 +266,15 @@ export const updateAccount = async (actor: Actor, target: Account, input: Accoun
 };
 
 /**
- * Takes a deactivated or removed official/Captain off their barangay's notification list
+ * Takes a deactivated or removed official off their barangay's notification list
  * (barangayStaff); they add themselves back when they next open the app after reactivation.
  */
 const leaveStaffDirectory = async (target: Account) => {
-  if (!target.barangayId || (target.role !== 'barangay' && target.role !== 'admin')) return;
+  if (!target.barangayId || target.role !== 'barangay') return;
   try {
+    // 'captains' still lists officials who signed up as Barangay Captain before the merge.
     await updateDoc(doc(db, 'barangayStaff', target.barangayId), {
-      [target.role === 'barangay' ? 'officials' : 'captains']: arrayRemove(target.uid),
+      officials: arrayRemove(target.uid), captains: arrayRemove(target.uid),
     });
   } catch (e) {
     // No directory yet for that barangay: nothing to remove.
@@ -328,7 +329,7 @@ export const getVerification = async (uid: string): Promise<Verification | null>
   const d = snap.data();
   return {
     uid,
-    role: ROLES.includes(d.role as Role) ? (d.role as Role) : 'barangay',
+    role: readRole(d.role, 'barangay'),
     idType: str(d.idType) ?? '',
     idImage: str(d.idImage) ?? '',
     selfieNeutral: str(d.selfieNeutral) ?? '',

@@ -9,7 +9,7 @@ import { phDateKey } from '../utils/phTime';
  * Today's waterway checkpoints for a barangay, live, with each one's status (pending,
  * ongoing, completed, issue detected, missed). Re-evaluated every minute so "missed" appears
  * on time. On an official's phone it also keeps their checkpoint alarms in sync; on any
- * staff phone it records missed checkpoints (once per day each) so the Captain is alerted.
+ * staff phone it records missed checkpoints (once per day each) so an official is alerted.
  */
 export function useCheckpointMonitor(
   user: User | null | undefined,
@@ -23,7 +23,7 @@ export function useCheckpointMonitor(
   const barangayId = user?.barangayId;
   const uid = user?.uid;
   const role = user?.role;
-  const staff = role === 'barangay' || role === 'admin';
+  const staff = role === 'barangay';
 
   useEffect(() => {
     if (!staff || !barangayId || !uid) { setCheckpoints([]); return undefined; }
@@ -51,7 +51,7 @@ export function useCheckpointMonitor(
     syncCheckpointAlarms(checkpoints, uid).catch((e) => console.warn('[Checkpoints] Alarm sync failed (non-fatal):', e));
   }, [alarmKey, role, uid, manage]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Missed today: alert the Captain and the assigned officials (once per checkpoint per day).
+  // Missed today: alert an official and the assigned officials (once per checkpoint per day).
   useEffect(() => {
     if (!manage || !staff || !barangayId || !uid || !role || !checkpoints) return;
     const day = phDateKey(now);

@@ -1,6 +1,6 @@
 /**
  * Automatic cleanup schedule conflict detection. Before a proposed cleanup goes to the
- * Barangay Captain, and again at the moment of approval, it is checked against every
+ * official, and again at the moment of approval, it is checked against every
  * APPROVED cleanup in the barangay. It conflicts when it overlaps one in time (same date,
  * overlapping hours) AND shares any of:
  *  - the same crew (personnel),
@@ -71,7 +71,7 @@ export function workerProblem(needed: number | undefined, crewSize: number | und
   return `${crewName} has ${crewSize} worker${crewSize === 1 ? '' : 's'}, but this cleanup needs ${needed}. Pick a bigger crew or fewer workers.`;
 }
 
-/** A schedule that fell through: declined for a conflict, rejected by the Captain, or turned down by the crew. */
+/** A schedule that fell through: declined for a conflict, rejected by an official, or turned down by the crew. */
 export const FAILED_SCHEDULE_STATUSES = ['declined', 'rejected', 'cancelled'] as const;
 
 /**

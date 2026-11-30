@@ -145,12 +145,11 @@ describe('QA regressions', () => {
 
   it('opens the right screen for each role when a notification is tapped', async () => {
     const { notificationTarget } = await import('../notificationRouting');
-    expect(notificationTarget({ type: 'schedule_proposed', taskId: 't' }, 'admin')).toEqual({ screen: 'AdminApprovals' });
+    expect(notificationTarget({ type: 'schedule_proposed', taskId: 't' }, 'barangay')).toEqual({ screen: 'AdminApprovals' });
     expect(notificationTarget({ type: 'schedule_declined', taskId: 't' }, 'barangay')).toEqual({ screen: 'CleanupTaskDetail', params: { taskId: 't' } });
     expect(notificationTarget({ type: 'report_submitted', reportId: 'r' }, 'barangay')).toEqual({ screen: 'BarangayVerifyDetail', params: { reportId: 'r' } });
-    expect(notificationTarget({ type: 'report_forwarded', reportId: 'r' }, 'admin')).toEqual({ screen: 'AdminSchedule', params: { reportId: 'r' } });
     expect(notificationTarget({ type: 'report_assigned', reportId: 'r', taskId: 't' }, 'citizen')).toEqual({ screen: 'CitizenDetail', params: { reportId: 'r' } });
-    expect(notificationTarget({ type: 'checkpoint_missed' }, 'admin')).toEqual({ screen: 'AdminTabs', params: { screen: 'AdminHistory' } });
+    expect(notificationTarget({ type: 'checkpoint_issue' }, 'barangay')).toEqual({ screen: 'CheckpointReports' });
     expect(notificationTarget({ type: 'checkpoint_missed' }, 'barangay')).toEqual({ screen: 'BarangayTabs', params: { screen: 'BarangayReport' } });
     expect(notificationTarget({ type: 'system' }, 'citizen')).toBeNull();
   });
@@ -216,7 +215,6 @@ describe('message notifications', () => {
     const { notificationTarget } = await import('../notificationRouting');
     expect(notificationTarget({ type: 'message' }, 'citizen')).toEqual({ screen: 'CitizenTabs', params: { screen: 'CitizenMessages' } });
     expect(notificationTarget({ type: 'message' }, 'barangay')).toEqual({ screen: 'BarangayTabs', params: { screen: 'BarangayMessages' } });
-    expect(notificationTarget({ type: 'message' }, 'admin')).toEqual({ screen: 'AdminTabs', params: { screen: 'AdminMessages' } });
   });
 });
 

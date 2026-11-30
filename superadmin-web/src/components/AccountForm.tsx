@@ -147,7 +147,7 @@ export function AccountForm(props: CreateProps | EditProps) {
             <div className="span-2">
               {field('phone', requiresPhone(role) ? 'Contact number' : 'Contact number (optional)',
                 <input {...aria('phone')} type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0917 123 4567" autoComplete="off" />,
-                role === 'cleanup_team' ? 'Officials and the Barangay Captain call this number to reach the crew.' : 'Lets crews and the Barangay Captain reach this person.')}
+                role === 'cleanup_team' ? 'Barangay Officials call this number to reach the crew.' : 'Lets crews and fellow officials reach this person.')}
             </div>
           )}
 
@@ -159,7 +159,7 @@ export function AccountForm(props: CreateProps | EditProps) {
             </div>
           )}
 
-          {(role === 'barangay' || role === 'admin' || role === 'cleanup_team') && (
+          {(role === 'barangay' || role === 'cleanup_team') && (
             <>
               {field('employeeId', role === 'barangay' ? 'Employee ID' : 'Employee ID (optional)', <input {...aria('employeeId')} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} autoComplete="off" />)}
               {field('agency', 'Agency (optional)', <input {...aria('agency')} value={agency} onChange={(e) => setAgency(e.target.value)} autoComplete="off" />)}

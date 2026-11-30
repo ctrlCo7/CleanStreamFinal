@@ -45,7 +45,6 @@ export default function AssignCrewScreen({ navigation, route }: Props) {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { reportId } = route.params;
   const user = useAppSelector((s) => s.auth.user);
-  const isAdmin = user?.role === 'admin';
 
   const [report, setReport] = useState<WasteReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -86,7 +85,7 @@ export default function AssignCrewScreen({ navigation, route }: Props) {
   // cleanup is never handed to another barangay.
   const crewBarangayId = report ? barangayOfReport(report) : undefined;
   useEffect(() => {
-    if ((userRole !== 'barangay' && userRole !== 'admin') || !crewBarangayId) return;
+    if (userRole !== 'barangay' || !crewBarangayId) return;
     let cancelled = false;
     setCrewsLoading(true);
     setCrewsError('');
@@ -126,7 +125,7 @@ export default function AssignCrewScreen({ navigation, route }: Props) {
       <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} accessibilityLabel="Go back">
         <BackIcon size={18} />
       </TouchableOpacity>
-      <Text style={styles.headerTitle}>{isAdmin ? 'Schedule a cleanup' : 'Propose a cleanup schedule'}</Text>
+      <Text style={styles.headerTitle}>Schedule a cleanup</Text>
       <View style={{ width: 38 }} />
     </View>
   );
@@ -157,9 +156,9 @@ export default function AssignCrewScreen({ navigation, route }: Props) {
   if (loadError) return message('Could not load this report', loadError, () => setReloadKey((k) => k + 1));
   if (!report) return message('Report not found', 'This report may have been removed.');
 
-  const allowed = isAdmin || (user?.role === 'barangay' && !!user.barangayId && user.barangayId === reportBarangayId);
+  const allowed = user?.role === 'barangay' && !!user.barangayId && user.barangayId === reportBarangayId;
   if (!user || !allowed) {
-    return message('Not your barangay', 'Only this report’s barangay officials or Barangay Captain can assign a crew.');
+    return message('Not your barangay', 'Only this report’s Barangay Officials can assign a crew.');
   }
   if (report.status === 'pending') return message('Verify the report first', 'Verify the report first, then you can assign a cleanup crew.');
   if (report.status !== 'verified' && report.status !== 'assigned') {
@@ -194,14 +193,12 @@ export default function AssignCrewScreen({ navigation, route }: Props) {
     const date = dateKey.trim();
     const when = `${formatDateKey(date)}, ${formatHHmm(toHHmm(startMin))}–${formatHHmm(toHHmm(endMin))}`;
     Alert.alert(
-      isAdmin ? 'Schedule this cleanup?' : 'Send for approval?',
-      isAdmin
-        ? `${selectedCrew.name} for ${reportNumber} on ${when}. It's checked for clashes with approved cleanups first.`
-        : `${selectedCrew.name} for ${reportNumber} on ${when}. It's checked for clashes automatically, then sent to the Barangay Captain for approval.`,
+      'Schedule this cleanup?',
+      `${selectedCrew.name} for ${reportNumber} on ${when}. It's checked for clashes with approved cleanups first, then sent to the crew.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: isAdmin ? 'Schedule' : 'Send for approval',
+          text: 'Schedule',
           onPress: async () => {
             if (saving) return;
             setSaving(true);
@@ -231,14 +228,8 @@ export default function AssignCrewScreen({ navigation, route }: Props) {
                 );
                 return;
               }
-              Alert.alert(
-                result.outcome === 'approved' ? 'Cleanup scheduled' : 'Sent for approval',
-                result.outcome === 'approved'
-                  ? `${selectedCrew.name} has been notified.`
-                  : 'The Barangay Captain has been asked to approve it. You\'ll be notified of the decision.',
-              );
-              if (isAdmin) navigation.goBack();
-              else navigation.replace('BarangayCrewTasks');
+              Alert.alert('Cleanup scheduled', `${selectedCrew.name} has been notified.`);
+              navigation.replace('BarangayCrewTasks');
             } catch (err) {
               setSaving(false);
               Alert.alert('Could not assign the crew', err instanceof Error ? err.message : 'Please try again.');
@@ -419,7 +410,7 @@ export default function AssignCrewScreen({ navigation, route }: Props) {
 
         <TouchableOpacity style={[styles.primaryBtn, !canSubmit && styles.primaryBtnOff]} onPress={submit} disabled={!canSubmit}>
           {saving ? <ActivityIndicator size="small" color="#fff" /> : (
-            <Text style={styles.primaryText}>{isAdmin ? 'Schedule cleanup' : 'Send to the Captain for approval'}</Text>
+            <Text style={styles.primaryText}>Schedule cleanup</Text>
           )}
         </TouchableOpacity>
       </ScrollView>

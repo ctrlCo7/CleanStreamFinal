@@ -23,7 +23,7 @@ const STATUS_LABEL: Record<CrewRequestStatus, string> = {
 };
 
 /**
- * Officials and the Barangay Captain ask the Super Admin for a cleanup team (crew) account for
+ * Officials and an official ask the Super Admin for a cleanup team (crew) account for
  * their barangay, and follow their barangay's requests. The Super Admin is alerted in the portal.
  */
 export default function RequestCrewScreen() {
@@ -47,10 +47,10 @@ export default function RequestCrewScreen() {
       (e) => setLoadError(explainWriteError(e, 'see the requests')));
   }, [user?.barangayId]);
 
-  if (!user || (user.role !== 'admin' && user.role !== 'barangay')) {
+  if (!user || user.role !== 'barangay') {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={styles.center}><Text style={styles.muted}>Only barangay officials and the Captain can request a cleanup team.</Text></View>
+        <View style={styles.center}><Text style={styles.muted}>Only Barangay Officials can request a cleanup team.</Text></View>
       </SafeAreaView>
     );
   }
@@ -145,7 +145,7 @@ export default function RequestCrewScreen() {
                       <View style={[styles.pill, pillStyle(r.status)]}><Text style={styles.pillText}>{STATUS_LABEL[r.status]}</Text></View>
                     </View>
                     <Text style={styles.line}>{r.crewSize} worker{r.crewSize === 1 ? '' : 's'}{r.leaderName ? ` · Leader: ${r.leaderName}` : ''}</Text>
-                    <Text style={styles.meta}>Requested by {r.requestedByName} ({r.requestedByRole === 'admin' ? 'Captain' : 'Official'}) · {formatPH(new Date(r.createdAt))}</Text>
+                    <Text style={styles.meta}>Requested by {r.requestedByName} · {formatPH(new Date(r.createdAt))}</Text>
                     {r.status === 'approved' && (
                       <Text style={styles.okText}>Account created{r.accountEmail ? `: ${r.accountEmail}` : ''}. The crew can now be assigned to cleanups.</Text>
                     )}

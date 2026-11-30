@@ -46,7 +46,7 @@ export default function BarangayEventDetailScreen({ navigation, route }: Props) 
   }, [eventId]);
 
   const canManage = !!user && !!event && (
-    user.role === 'admin' || user.role === 'superadmin' ||
+    user.role === 'superadmin' ||
     (user.role === 'barangay' && !!user.barangayId && user.barangayId === event.barangayId)
   );
 

@@ -11,7 +11,8 @@ const req = (id: string, status: string, created: string, decided?: string) =>
 describe('cleanup team requests in the portal', () => {
   it('reads a request and fills sensible defaults', () => {
     const r = toCrewRequest('x', { barangayId: 'talamban', teamName: 'Crew 2', crewSize: 6, requestedByRole: 'admin', status: 'weird' });
-    expect(r).toMatchObject({ barangay: 'talamban', crewSize: 6, requestedByRole: 'admin', status: 'pending' });
+    // Requests sent by a Barangay Captain before the merge show as Barangay Officials.
+    expect(r).toMatchObject({ barangay: 'talamban', crewSize: 6, requestedByRole: 'barangay', status: 'pending' });
   });
 
   it('lists waiting requests first, oldest first, then answered ones newest first', () => {
@@ -35,5 +36,14 @@ describe('cleanup team requests in the portal', () => {
     expect(newPendingIds(null, first)).toEqual([]);
     const next = [...first, req('b', 'pending', '2026-11-02'), req('c', 'cancelled', '2026-11-02')];
     expect(newPendingIds(new Set(['a']), next)).toEqual(['b']);
+  });
+});
+
+describe('merged Captain role', () => {
+  it('reads accounts stored as the old Captain role as Barangay Officials', async () => {
+    const { readRole } = await import('./types');
+    expect(readRole('admin', 'citizen')).toBe('barangay');
+    expect(readRole('barangay', 'citizen')).toBe('barangay');
+    expect(readRole('nonsense', 'citizen')).toBe('citizen');
   });
 });

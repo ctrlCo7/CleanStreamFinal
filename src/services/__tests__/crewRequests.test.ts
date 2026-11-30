@@ -22,7 +22,6 @@ describe('requesting a cleanup team account', () => {
   it("opens the requests screen when the Super Admin's answer is tapped", () => {
     const n = { type: 'crew_request' as const };
     expect(notificationTarget(n, 'barangay')).toEqual({ screen: 'RequestCrew' });
-    expect(notificationTarget(n, 'admin')).toEqual({ screen: 'RequestCrew' });
     expect(notificationTarget(n, 'citizen')).toBeNull();
   });
 });

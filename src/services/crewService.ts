@@ -1,14 +1,15 @@
 /**
  * Cleanup crews and the life of a cleanup task:
  *
- *   propose (official) -> automatic conflict check -> approve (Barangay Captain only) -> accept or
- *   decline (crew) -> start -> add photos -> finish -> confirm (Captain, which closes the report)
+ *   schedule (Barangay Official) -> automatic conflict check -> accept or decline (crew) -> start
+ *   -> add photos -> finish -> confirm (a Barangay Official, which closes the report)
  *
  * A crew can be a smartphone user (the crew leader's account) or have no app at all: an official
  * can record the work on their behalf (`recordWorkOnBehalf`). Notifications are best-effort: a
  * failed notification must never undo or block the work itself.
  */
 import { collection, doc, getDoc, getDocs, onSnapshot, query, runTransaction, serverTimestamp, Transaction, updateDoc, where } from 'firebase/firestore';
+import { OFFICIAL_ROLES } from '../utils/roles';
 import { CleanupResult, CleanupTask, NotificationType, ScheduleConflictInfo, User, WasteReport } from '../types';
 import { addTaskPhoto, getActiveTasksByBarangay, newTaskDoc, uploadTaskPhoto } from './cleanupTaskService';
 import { db } from './firebase';
@@ -18,8 +19,6 @@ import { logBarangayActivity } from './activityLogService';
 import { addDaysKey, phDateKey, phMinutes } from '../utils/phTime';
 import { updateReportStatus } from './reportsService';
 import { assignmentProblem, reportBarangayId } from './assignmentRules';
-import { mergeSummaries, summarizeAnalysis } from './cleanupComparison';
-import { withTimeout } from '../utils/async';
 import { cleanupResultOf, reportsMissingCleanupPhotos } from './cleanupResult';
 
 export { cleanupResultOf, reportsMissingCleanupPhotos };
@@ -83,20 +82,20 @@ const minutesBetween = (start: string, end: string): number => {
   return Number.isFinite(diff) && diff > 0 ? diff : 120;
 };
 
-// ─── Scheduling: propose → automatic conflict check → Captain approves ──────
+// ─── Scheduling: official schedules → automatic conflict check ─────────────
 //
-//   official proposes ─┬─ clashes with an approved cleanup → DECLINED automatically
-//                      │     (reason + the clashing schedule + a free time suggested)
-//                      └─ free → PROPOSED → Barangay Captain approves (checked again) → ASSIGNED
-//                                                          └─ or rejects with remarks → REJECTED
+//   official schedules ─┬─ clashes with an approved cleanup → DECLINED automatically
+//                       │     (reason + the clashing schedule + a free time suggested)
+//                       └─ free → ASSIGNED (sent to the crew)
 //
-// Only the Barangay Captain can approve (firestore.rules enforces it too). A Captain's own
-// proposal is approved at once after the same automatic check.
+// The Barangay Captain role was merged into Barangay Officials, so there is no separate
+// approval step any more. Schedules proposed before the merge (status PROPOSED) can still be
+// approved or rejected by any official of the barangay.
 
 export interface AssignCrewInput {
   report: WasteReport;
   crew: CrewMember;
-  /** The official or Captain proposing the schedule. */
+  /** The Barangay Official scheduling it. */
   assigner: User;
   /** YYYY-MM-DD (Philippine date) */
   scheduledDate: string;
@@ -110,7 +109,6 @@ export interface AssignCrewInput {
 
 export type ProposalResult =
   | { outcome: 'declined'; taskId: string; conflicts: ScheduleConflictInfo[]; suggestion: CleanupTask['suggestedSlot'] | null }
-  | { outcome: 'proposed'; taskId: string }
   | { outcome: 'approved'; taskId: string };
 
 const toSlot = (t: Pick<CleanupTask, 'id' | 'title' | 'status' | 'scheduledDate' | 'startTime' | 'endTime' | 'assignedTeamId' | 'assignedTeamName' | 'location' | 'equipmentNeeded'>): ScheduleSlot => ({
@@ -144,7 +142,7 @@ export const checkScheduleConflicts = async (barangayId: string, slot: ScheduleS
   return { conflicts, suggestion };
 };
 
-const captainsOf = (barangayId: string) => getNotificationRecipientsByRole(['admin'], barangayId).catch(() => [] as string[]);
+const officialsOf = (barangayId: string) => getNotificationRecipientsByRole(OFFICIAL_ROLES, barangayId).catch(() => [] as string[]);
 const staffNote = async (userIds: string[], n: { title: string; body: string; type: NotificationType; taskId?: string; reportId?: string }) => {
   await Promise.all(userIds.map((userId) => createNotification({ userId, ...n }).catch((e) => console.warn('[Schedule] notification failed (non-fatal):', e))));
 };
@@ -156,13 +154,13 @@ const announceApproved = async (task: CleanupTask, captain: User) => {
     assignedTeamName: task.assignedTeamName,
     assignedBarangayId: task.barangayId,
     cleanupTaskId: task.id,
-    note: `Cleanup scheduled for ${whenText(task.scheduledDate, task.startTime, task.endTime)} (approved by the Barangay Captain)`,
+    note: `Cleanup scheduled for ${whenText(task.scheduledDate, task.startTime, task.endTime)} (scheduled by ${fullName(captain)})`,
   });
   await notify(task.assignedTeamId, 'New cleanup task', `${task.reportNumber ?? 'A report'} on ${whenText(task.scheduledDate, task.startTime)}. Open the app to accept it.`, task, 'task_assigned');
   if (task.assignedByUserId !== captain.uid) {
     await staffNote([task.assignedByUserId], {
-      title: 'Cleanup schedule approved',
-      body: `The Barangay Captain approved the cleanup for ${task.reportNumber ?? 'the report'} on ${whenText(task.scheduledDate, task.startTime, task.endTime)}.`,
+      title: 'Cleanup scheduled',
+      body: `${fullName(captain)} scheduled the cleanup for ${task.reportNumber ?? 'the report'} on ${whenText(task.scheduledDate, task.startTime, task.endTime)}.`,
       type: 'schedule_approved', taskId: task.id, reportId: task.reportId,
     });
   }
@@ -201,12 +199,12 @@ const announceDeclined = async (
   });
 };
 
-/** Schedules that still hold a report: waiting for the Captain, or approved and not finished. */
+/** Schedules that still hold a report: waiting for approval, or approved and not finished. */
 const OPEN_SCHEDULE_STATUSES = ['proposed', 'assigned', 'accepted', 'in_progress'];
 
 /** The report's schedule that is still waiting or approved, other than `exceptTaskId`, if any. */
 const openScheduleFor = async (reportId: string, barangayId: string, exceptTaskId?: string): Promise<CleanupTask | undefined> => {
-  // Filtered by barangay too: officials and the Captain may only query their own barangay's tasks.
+  // Filtered by barangay too: officials may only query their own barangay's tasks.
   const snap = await getDocs(query(collection(db, TASKS), where('barangayId', '==', barangayId), where('reportId', '==', reportId)));
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() } as CleanupTask))
@@ -216,14 +214,14 @@ const openScheduleFor = async (reportId: string, barangayId: string, exceptTaskI
 const describeOpenSchedule = (t: CleanupTask): string => {
   const when = `${whenText(t.scheduledDate, t.startTime, t.endTime)}`;
   return t.status === 'proposed'
-    ? `A schedule for this report (${t.assignedTeamName}, ${when}) is already waiting for the Barangay Captain's approval. Wait for the decision, or ask the Captain to reject it first.`
+    ? `A schedule for this report (${t.assignedTeamName}, ${when}) is still waiting for approval. Approve or reject it in Cleanup schedules first.`
     : `This report already has an approved cleanup (${t.assignedTeamName}, ${when}). A new schedule is only needed if that crew declines it.`;
 };
 
 /**
- * Proposes a cleanup schedule for a verified report. It is checked automatically against the
+ * Schedules a cleanup for a verified report. It is checked automatically against the
  * barangay's approved cleanups: a clash declines it at once (with the reason and a free time);
- * otherwise it waits for the Barangay Captain. A Captain's own proposal is approved directly.
+ * otherwise it is approved and sent to the crew straight away.
  */
 export const proposeCleanup = async (i: AssignCrewInput): Promise<ProposalResult> => {
   const { report, crew, assigner } = i;
@@ -232,7 +230,6 @@ export const proposeCleanup = async (i: AssignCrewInput): Promise<ProposalResult
   if (report.status !== 'verified' && report.status !== 'assigned') {
     throw new Error('Only verified reports can get a cleanup schedule. Verify the report first.');
   }
-  const isCaptain = assigner.role === 'admin';
   const barangayId = reportBarangayId(report) as string;
   const barangayName = report.barangay ?? report.location.barangay ?? crew.barangay ?? '';
   const where_ = report.location.address ?? barangayName;
@@ -267,7 +264,7 @@ export const proposeCleanup = async (i: AssignCrewInput): Promise<ProposalResult
     ?? workerProblem(i.personnelCount, crew.crewSize, crew.name);
   if (invalid) throw new Error(invalid);
 
-  // One cleanup per report: not while another schedule waits for the Captain or is approved
+  // One cleanup per report: not while another schedule waits for approval or is approved
   // (a report whose crew declined, or whose schedule was rejected, can get a new one).
   const open = await openScheduleFor(report.id, barangayId);
   if (open) throw new Error(describeOpenSchedule(open));
@@ -276,7 +273,7 @@ export const proposeCleanup = async (i: AssignCrewInput): Promise<ProposalResult
   // schedules sent at the same moment can't both slip through (see decideUnderLock).
   type Decided =
     | { outcome: 'declined'; taskId: string; conflicts: ScheduleConflictInfo[]; suggestion: CleanupTask['suggestedSlot'] | null }
-    | { outcome: 'approved' | 'proposed'; taskId: string };
+    | { outcome: 'approved'; taskId: string };
   const decided: Decided = await decideUnderLock(barangayId, i.scheduledDate, assigner, async (tx) => {
     const { conflicts, suggestion } = await checkScheduleConflicts(barangayId, toSlot({ ...base, id: undefined as unknown as string, status: 'proposed' }));
     const ref = doc(collection(db, TASKS));
@@ -285,13 +282,9 @@ export const proposeCleanup = async (i: AssignCrewInput): Promise<ProposalResult
       tx.set(ref, newTaskDoc({ ...base, ...declinedFields(infos, suggestion) }));
       return { outcome: 'declined', taskId: ref.id, conflicts: infos, suggestion };
     }
-    if (isCaptain) {
-      const now = new Date().toISOString();
-      tx.set(ref, newTaskDoc({ ...base, status: 'assigned', approvedByUserId: assigner.uid, approvedByName: assignerName, approvedAt: now, decidedAt: now }));
-      return { outcome: 'approved', taskId: ref.id };
-    }
-    tx.set(ref, newTaskDoc({ ...base, status: 'proposed' }));
-    return { outcome: 'proposed', taskId: ref.id };
+    const now = new Date().toISOString();
+    tx.set(ref, newTaskDoc({ ...base, status: 'assigned', approvedByUserId: assigner.uid, approvedByName: assignerName, approvedAt: now, decidedAt: now }));
+    return { outcome: 'approved', taskId: ref.id };
   });
 
   // Notifications and the log only once the decision is saved (never repeated on a retry).
@@ -300,24 +293,12 @@ export const proposeCleanup = async (i: AssignCrewInput): Promise<ProposalResult
     await announceDeclined(taskId, { ...base }, decided.conflicts, decided.suggestion, assigner);
     return { outcome: 'declined', taskId, conflicts: decided.conflicts, suggestion: decided.suggestion };
   }
-  if (decided.outcome === 'approved') {
-    await announceApproved({ ...base, id: taskId, status: 'assigned' } as CleanupTask, assigner);
-    logBarangayActivity({
-      actor: assigner, barangayId, action: 'schedule_approved', entityType: 'task', entityId: taskId,
-      summary: `Cleanup for ${report.reportNumber ?? 'a report'} scheduled and approved for ${whenText(i.scheduledDate, i.startTime, i.endTime)}`,
-    });
-    return { outcome: 'approved', taskId };
-  }
-  await staffNote(await captainsOf(barangayId), {
-    title: 'Cleanup schedule awaiting your approval',
-    body: `${assignerName} proposed a cleanup for ${report.reportNumber ?? 'a report'} on ${whenText(i.scheduledDate, i.startTime, i.endTime)} with ${crew.name}.`,
-    type: 'schedule_proposed', taskId, reportId: report.id,
-  });
+  await announceApproved({ ...base, id: taskId, status: 'assigned' } as CleanupTask, assigner);
   logBarangayActivity({
-    actor: assigner, barangayId, action: 'schedule_proposed', entityType: 'task', entityId: taskId,
-    summary: `Proposed a cleanup for ${report.reportNumber ?? 'a report'} on ${whenText(i.scheduledDate, i.startTime, i.endTime)} (${crew.name})`,
+    actor: assigner, barangayId, action: 'schedule_approved', entityType: 'task', entityId: taskId,
+    summary: `Cleanup for ${report.reportNumber ?? 'a report'} scheduled for ${whenText(i.scheduledDate, i.startTime, i.endTime)}`,
   });
-  return { outcome: 'proposed', taskId };
+  return { outcome: 'approved', taskId };
 };
 
 /**
@@ -339,12 +320,12 @@ const decideUnderLock = async <T>(barangayId: string, date: string, actor: User,
   });
 
 /**
- * The Barangay Captain approves a proposed schedule. It is checked again first (another
+ * A Barangay Official approves a schedule proposed before the merge. It is checked again first (another
  * cleanup may have been approved since): a clash declines it automatically instead. The
  * check and the approval happen under the day's lock, so racing approvals can't both pass.
  */
 export const approveCleanup = async (task: CleanupTask, captain: User): Promise<'approved' | 'declined'> => {
-  if (captain.role !== 'admin') throw new Error('Only the Barangay Captain can approve cleanup schedules.');
+  if (captain.role !== 'barangay') throw new Error('Only Barangay Officials can approve cleanup schedules.');
   if (task.status !== 'proposed') throw new Error('This schedule is no longer waiting for approval.');
   // A schedule whose start has passed (even earlier today) would reach the crew too late.
   if (scheduleInputProblem(task, phDateKey(), phMinutes())) {
@@ -382,9 +363,9 @@ export const approveCleanup = async (task: CleanupTask, captain: User): Promise<
   return 'approved';
 };
 
-/** The Barangay Captain rejects a proposed schedule; remarks are required. */
+/** A Barangay Official rejects a proposed schedule; remarks are required. */
 export const rejectCleanup = async (task: CleanupTask, captain: User, remarks: string): Promise<void> => {
-  if (captain.role !== 'admin') throw new Error('Only the Barangay Captain can reject cleanup schedules.');
+  if (captain.role !== 'barangay') throw new Error('Only Barangay Officials can reject cleanup schedules.');
   if (!remarks.trim()) throw new Error('Please give a reason, so the official knows what to change.');
   const now = new Date().toISOString();
   const taskRef = doc(db, TASKS, task.id);
@@ -399,7 +380,7 @@ export const rejectCleanup = async (task: CleanupTask, captain: User, remarks: s
   });
   await staffNote([task.assignedByUserId], {
     title: 'Cleanup schedule rejected',
-    body: `The Barangay Captain rejected the cleanup for ${task.reportNumber ?? 'the report'} on ${formatDateKey(task.scheduledDate)}: ${remarks.trim()}`,
+    body: `${fullName(captain)} rejected the cleanup for ${task.reportNumber ?? 'the report'} on ${formatDateKey(task.scheduledDate)}: ${remarks.trim()}`,
     type: 'schedule_rejected', taskId: task.id, reportId: task.reportId,
   });
   logBarangayActivity({
@@ -408,7 +389,7 @@ export const rejectCleanup = async (task: CleanupTask, captain: User, remarks: s
   });
 };
 
-/** Live list of a barangay's cleanup schedules (all states), for the Captain and officials. */
+/** Live list of a barangay's cleanup schedules (all states), for the officials. */
 export const SCHEDULE_DECISION_STATES: CleanupTask['status'][] = ['proposed', 'declined', 'rejected'];
 
 // ─── The crew's side ─────────────────────────────────────────────────────────
@@ -444,25 +425,7 @@ export const addPhotoToTask = async (task: CleanupTask, phase: 'before' | 'after
   const index = (phase === 'before' ? task.beforePhotoURLs : task.afterPhotoURLs)?.length ?? 0;
   const url = await uploadTaskPhoto(uri, task.id, phase, index);
   await addTaskPhoto(task.id, url, phase);
-  // Runs in the background: the crew doesn't wait for the AI.
-  analyzeTaskPhoto(task.id, phase, uri).catch((e) => console.warn('[Crew] Photo analysis failed (non-fatal):', e));
   return url;
-};
-
-/**
- * Runs the on-device AI on a before/after photo and keeps the result on the task, so the
- * official can see how much of the waste was removed. The AI module is loaded only when
- * needed, so screens that never take task photos don't pay for it.
- */
-const analyzeTaskPhoto = async (taskId: string, phase: 'before' | 'after', uri: string): Promise<void> => {
-  const { analyzeOnDevice } = await import('./onDeviceAI');
-  const ai = await withTimeout(analyzeOnDevice(uri), 45000, 'Task photo analysis');
-  const field = phase === 'before' ? 'beforeAnalysis' : 'afterAnalysis';
-  const current = (await getDoc(doc(db, TASKS, taskId))).data()?.[field];
-  await updateDoc(doc(db, TASKS, taskId), {
-    [field]: mergeSummaries(current, summarizeAnalysis(ai)),
-    updatedAt: serverTimestamp(),
-  });
 };
 
 export interface FinishInput { notes?: string; wasteCollectedKg?: number }
@@ -478,22 +441,17 @@ export const finishTask = async (task: CleanupTask, actor: User, input: FinishIn
     completedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  // Only the Barangay Captain can confirm and close it, so the Captain is told to review it; the
-  // official who proposed the schedule is kept informed. (Before, only the proposer was told,
-  // and a proposing official was asked to confirm something only the Captain can.)
-  const captains = await captainsOf(task.barangayId);
+  // Any of the barangay's officials can confirm and close it, so they are all told to review it.
+  const officials = await officialsOf(task.barangayId);
   const reviewBody = `${fullName(actor)} finished ${task.title}. Please review the photos and confirm.`;
-  await Promise.all(captains.map((id) => notify(id, 'Cleanup finished: please confirm', reviewBody, task, 'task_updated')));
-  if (!captains.includes(task.assignedByUserId)) {
-    await notify(task.assignedByUserId, 'Cleanup finished',
-      `${fullName(actor)} finished ${task.title}. The Barangay Captain will review the photos and confirm.`, task, 'task_updated');
-  }
+  const recipients = officials.includes(task.assignedByUserId) ? officials : [...officials, task.assignedByUserId];
+  await Promise.all(recipients.map((id) => notify(id, 'Cleanup finished: please confirm', reviewBody, task, 'task_updated')));
 };
 
-// ─── The official's / Admin's side ───────────────────────────────────────────
+// ─── The officials' side ───────────────────────────────────────────
 
 /** Confirms a finished cleanup: closes the report and tells the person who reported it. */
-/** Run by the Captain's app: adds the missing photos so those reporters can see them too. */
+/** Run by an official's app: adds the missing photos so those reporters can see them too. */
 export const backfillCleanupPhotos = async (reports: WasteReport[], tasks: CleanupTask[]): Promise<number> => {
   let fixed = 0;
   for (const { report, task } of reportsMissingCleanupPhotos(reports, tasks)) {
@@ -505,6 +463,22 @@ export const backfillCleanupPhotos = async (reports: WasteReport[], tasks: Clean
     }
   }
   return fixed;
+};
+
+const CLEANUP_PROGRESS: CleanupTask['status'][] = ['completed', 'in_progress', 'accepted', 'assigned'];
+
+/**
+ * The cleanup an official follows on a report: its finished cleanup, or else the one under way.
+ * Officials may only query their own barangay's tasks, hence the barangay filter.
+ */
+export const latestCleanupTaskFor = async (report: WasteReport): Promise<CleanupTask | undefined> => {
+  const barangayId = reportBarangayId(report);
+  if (!barangayId) return undefined;
+  const snap = await getDocs(query(collection(db, TASKS), where('barangayId', '==', barangayId), where('reportId', '==', report.id)));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() } as CleanupTask))
+    .filter((t) => CLEANUP_PROGRESS.includes(t.status))
+    .sort((a, b) => CLEANUP_PROGRESS.indexOf(a.status) - CLEANUP_PROGRESS.indexOf(b.status))[0];
 };
 
 /**
@@ -530,7 +504,7 @@ export const loadCleanupResult = async (report: WasteReport): Promise<CleanupRes
 };
 
 export const confirmTaskCompleted = async (task: CleanupTask, actor: User): Promise<void> => {
-  if (actor.role !== 'admin') throw new Error('Only the Barangay Captain can confirm a finished cleanup.');
+  if (actor.role !== 'barangay') throw new Error('Only Barangay Officials can confirm a finished cleanup.');
   const confirmedAt = new Date().toISOString();
   // The saved task, not the copy on screen, so every photo the crew added is included.
   const saved = (await getDoc(doc(db, TASKS, task.id))).data() as CleanupTask | undefined;
@@ -555,7 +529,7 @@ export const confirmTaskCompleted = async (task: CleanupTask, actor: User): Prom
  * the official's name, flagged as recorded on behalf) and confirms in one go.
  */
 export const recordWorkOnBehalf = async (task: CleanupTask, actor: User, input: FinishInput): Promise<void> => {
-  if (actor.role !== 'admin') throw new Error('Only the Barangay Captain can record a cleanup as done.');
+  if (actor.role !== 'barangay') throw new Error('Only Barangay Officials can record a cleanup as done.');
   if ((task.afterPhotoURLs?.length ?? 0) === 0) throw new Error('Add at least one "after" photo before recording the work as done.');
   await updateDoc(doc(db, TASKS, task.id), {
     status: 'completed',

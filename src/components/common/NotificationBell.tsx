@@ -9,7 +9,7 @@ import { RootStackParamList } from '../../types';
 import { BellIcon } from './TabIcons';
 
 /**
- * Opens the person's notifications, with the number of unread ones. Officials, Captains and
+ * Opens the person's notifications, with the number of unread ones. Officials and
  * crews had no way to see their notifications (schedule decisions, missed checkpoints...).
  */
 export function NotificationBell() {

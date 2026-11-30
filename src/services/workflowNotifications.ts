@@ -3,9 +3,10 @@
  * each step. Best effort: a failed notification never blocks the action itself.
  *
  *   submitted → every official of the barangay ("awaiting verification")
- *   verified  → the reporter, and the Barangay Captain ("forwarded for scheduling")
+ *   verified  → the reporter, and an official ("forwarded for scheduling")
  *   rejected  → the reporter, with the official's remarks
  */
+import { OFFICIAL_ROLES } from '../utils/roles';
 import { User, WasteReport, CONCERN_LABELS } from '../types';
 import { createNotification, getNotificationRecipientsByRole, sendReportNotification } from './notificationService';
 import { logBarangayActivity } from './activityLogService';
@@ -27,21 +28,21 @@ export async function notifyNewReport(r: Pick<WasteReport, 'id' | 'reportNumber'
   }))));
 }
 
-/** Verified: the reporter is told, and the report is forwarded to the Captain for scheduling. */
+/** Verified: the reporter is told, and the barangay's other officials see it needs a cleanup schedule. */
 export async function notifyReportVerified(r: WasteReport, official: User): Promise<void> {
   const barangayId = barangayOf(r);
   const num = r.reportNumber ?? r.id;
   if (r.userId) await quiet(sendReportNotification(r.userId, 'report_verified', r.id, num));
-  const captains = barangayId ? await getNotificationRecipientsByRole(['admin'], barangayId).catch(() => [] as string[]) : [];
-  await Promise.all(captains.map((userId) => quiet(createNotification({
+  const officials = barangayId ? await getNotificationRecipientsByRole(OFFICIAL_ROLES, barangayId).catch(() => [] as string[]) : [];
+  await Promise.all(officials.filter((id) => id !== official.uid).map((userId) => quiet(createNotification({
     userId, type: 'report_forwarded', reportId: r.id, severity: r.severity,
-    title: 'Verified report forwarded to you',
+    title: 'Verified report needs a cleanup',
     body: `${name(official)} verified ${num}. It needs a cleanup schedule.`,
   }))));
   if (barangayId) {
     await logBarangayActivity({
       actor: official, barangayId, action: 'report_verified', entityType: 'report', entityId: r.id,
-      summary: `Verified report ${num} and forwarded it to the Barangay Captain`,
+      summary: `Verified report ${num}; it needs a cleanup schedule`,
     });
   }
 }

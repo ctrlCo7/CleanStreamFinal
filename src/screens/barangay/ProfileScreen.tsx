@@ -119,7 +119,7 @@ export default function BarangayProfileScreen() {
           </View>
           <Text style={styles.displayName}>{displayName}</Text>
           <View style={styles.rolePill}>
-            <Text style={styles.rolePillText}>BARANGAY OFFICIAL (BSP) · {barangay.toUpperCase()}</Text>
+            <Text style={styles.rolePillText}>BARANGAY OFFICIALS · {barangay.toUpperCase()}</Text>
           </View>
           <Text style={styles.empId}>{employeeId}</Text>
         </View>
@@ -147,7 +147,7 @@ export default function BarangayProfileScreen() {
             { k: 'Email', v: user?.email || '—' },
             { k: 'Barangay', v: barangay },
             { k: 'Employee ID', v: employeeId },
-            { k: 'Role', v: 'Barangay Official (BSP)' },
+            { k: 'Role', v: 'Barangay Officials' },
           ].map((row) => (
             <View key={row.k} style={styles.infoRow}>
               <Text style={styles.infoKey}>{row.k}</Text>
@@ -203,7 +203,7 @@ export default function BarangayProfileScreen() {
               </TouchableOpacity>
             </View>
           )}
-          <Text style={styles.phoneHelp}>Crews and your Barangay Captain use this number to reach you.</Text>
+          <Text style={styles.phoneHelp}>Crews and your fellow officials use this number to reach you.</Text>
         </View>
 
         {/* Settings */}

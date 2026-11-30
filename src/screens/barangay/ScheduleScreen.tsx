@@ -96,7 +96,7 @@ export default function BarangayScheduleScreen() {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Schedule</Text>
         <View style={styles.rolePill}>
-          <Text style={styles.rolePillText}>Barangay Official</Text>
+          <Text style={styles.rolePillText}>Barangay Officials</Text>
         </View>
       </View>
 

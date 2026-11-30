@@ -47,9 +47,9 @@ const EMPTY: Record<Tab, string> = {
 };
 
 /**
- * The Barangay Captain's cleanup schedule approvals: every proposed schedule in the barangay
- * (pending, approved, rejected, declined automatically for conflicts, completed). Only the
- * Captain can approve or reject; each approval re-runs the automatic conflict check.
+ * The barangay's cleanup schedules by decision: pending (proposed before the Captain role was
+ * merged into Barangay Officials), approved, rejected, declined automatically for conflicts,
+ * and completed (to confirm). Any official approves or rejects; approval re-runs the conflict check.
  */
 export default function ApprovalsScreen() {
   const { colors } = useTheme();
@@ -82,10 +82,10 @@ export default function ApprovalsScreen() {
   const today = phDateKey();
   const nowMinutes = phMinutes();
 
-  if (user?.role !== 'admin') {
+  if (user?.role !== 'barangay') {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={styles.center}><Text style={styles.muted}>Only the Barangay Captain can approve cleanup schedules.</Text></View>
+        <View style={styles.center}><Text style={styles.muted}>Only Barangay Officials can approve cleanup schedules.</Text></View>
       </SafeAreaView>
     );
   }
@@ -132,7 +132,7 @@ export default function ApprovalsScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} accessibilityLabel="Go back"><BackIcon size={18} /></TouchableOpacity>
-        <Text style={styles.headerTitle}>Cleanup approvals</Text>
+        <Text style={styles.headerTitle}>Approve & confirm</Text>
         <View style={{ width: 38 }} />
       </View>
 
@@ -180,7 +180,7 @@ export default function ApprovalsScreen() {
                       <View style={styles.redBox}><Text style={styles.redText}>The crew couldn't do it: {t.declineReason || 'no reason given'}. A new schedule can be proposed for this report.</Text></View>
                     )}
                     {(APPROVED_STATUSES as readonly string[]).includes(t.status) && (
-                      <Text style={styles.okText}>✓ Approved by {t.approvedByName ?? 'the Captain'} · crew status: {t.status.replace('_', ' ')}</Text>
+                      <Text style={styles.okText}>✓ Approved by {t.approvedByName ?? 'an official'} · crew status: {t.status.replace('_', ' ')}</Text>
                     )}
 
                     {t.status === 'proposed' && (

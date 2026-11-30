@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackTitle } from '../../components/common/BackTitle';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BarChart } from '../../components/charts/BarChart';
 import { DonutChart } from '../../components/charts/DonutChart';
@@ -101,7 +102,7 @@ export default function AdminAnalyticsScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Analytics</Text>
+        <BackTitle title="Analytics" style={styles.headerTitle} />
         <TouchableOpacity style={styles.exportBtn} onPress={handleExport} disabled={exporting}>
           <Text style={styles.exportBtnText}>{exporting ? 'Exporting…' : 'Export'}</Text>
         </TouchableOpacity>

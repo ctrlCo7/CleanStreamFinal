@@ -9,7 +9,7 @@ import { formatPH } from '../../utils/phTime';
  * The finished cleanup on a report: the crew's before and after photos side by side, with
  * the date, crew and amount collected. Tapping a photo shows it full screen.
  */
-export function CleanupResultCard({ result, fallbackBeforeURL }: { result?: CleanupResult; fallbackBeforeURL?: string }) {
+export function CleanupResultCard({ result, fallbackBeforeURL, title = '✅ Cleaned up: before and after' }: { result?: CleanupResult; fallbackBeforeURL?: string; title?: string }) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [viewing, setViewing] = useState<{ uri: string; label: string } | null>(null);
@@ -49,7 +49,7 @@ export function CleanupResultCard({ result, fallbackBeforeURL }: { result?: Clea
 
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>✅ Cleaned up: before and after</Text>
+      <Text style={styles.title}>{title}</Text>
       {facts.length > 0 && <Text style={styles.facts}>{facts.join(' · ')}</Text>}
       <View style={styles.row}>
         <Column label="Before" urls={before} empty="No before photo" />

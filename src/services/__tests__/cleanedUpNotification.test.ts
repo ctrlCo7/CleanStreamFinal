@@ -13,7 +13,7 @@ describe('the "cleaned up" notification', () => {
   });
 
   it("takes staff to the task, where they review the crew's photos", () => {
-    expect(notificationTarget({ type: 'task_updated', reportId: 'r1', taskId: 't1' }, 'admin'))
+    expect(notificationTarget({ type: 'task_updated', reportId: 'r1', taskId: 't1' }, 'barangay'))
       .toEqual({ screen: 'CleanupTaskDetail', params: { taskId: 't1' } });
   });
 });

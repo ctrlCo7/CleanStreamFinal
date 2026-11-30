@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, Image } from 'react-native';
+import { BackTitle } from '../../components/common/BackTitle';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { ThemeColors } from '../../constants/theme';
@@ -40,12 +41,12 @@ export default function AdminHistoryScreen() {
   const { reports } = useAppSelector((s) => s.reports);
   const { user } = useAppSelector((s) => s.auth);
   const [filter, setFilter] = useState('All');
-  const [view, setView] = useState<'reports' | 'checkpoints'>('reports');
+  const [view, setView] = useState<'reports' | 'checkpoints'>('checkpoints');
   const [checkpoints, setCheckpoints] = useState<FieldCheckpointRecord[]>([]);
   const [checkpointsLoaded, setCheckpointsLoaded] = useState(false);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
 
-  // Only this Captain's own barangay's inspection reports: the only ones they may read and
+  // Only this official's own barangay's inspection reports: the only ones they may read and
   // verify. (Loading every barangay's made the rules refuse the list and the verify.)
   useEffect(() => {
     if (!user?.barangayId) { setCheckpoints([]); setCheckpointsLoaded(true); return undefined; }
@@ -107,7 +108,7 @@ export default function AdminHistoryScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Cleanup History</Text>
+        <BackTitle title="Checkpoint reports" style={styles.headerTitle} />
       </View>
 
       {/* View toggle: waste reports vs. barangay checkpoint submissions */}

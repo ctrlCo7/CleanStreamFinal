@@ -1,13 +1,20 @@
-export type Role = 'citizen' | 'barangay' | 'cleanup_team' | 'admin' | 'superadmin';
+// The Barangay Captain role was merged into Barangay Officials ('barangay'). Accounts still
+// stored as 'admin' are read as 'barangay' (see toAccount) and saved as 'barangay' when edited.
+export type Role = 'citizen' | 'barangay' | 'cleanup_team' | 'superadmin';
 
-export const ROLES: Role[] = ['citizen', 'barangay', 'cleanup_team', 'admin', 'superadmin'];
+export const ROLES: Role[] = ['citizen', 'barangay', 'cleanup_team', 'superadmin'];
 
 export const ROLE_LABELS: Record<Role, string> = {
   citizen: 'Citizen',
-  barangay: 'Barangay official',
+  barangay: 'Barangay Officials',
   cleanup_team: 'Cleanup team',
-  admin: 'Barangay Captain',
   superadmin: 'Super Admin',
+};
+
+/** A stored role value, mapping the pre-merge Captain role ('admin') to Barangay Officials. */
+export const readRole = (value: unknown, fallback: Role): Role => {
+  if (value === 'admin') return 'barangay';
+  return ROLES.includes(value as Role) ? (value as Role) : fallback;
 };
 
 /** Roles that can self-register in the mobile app and therefore wait for approval. */
@@ -15,7 +22,7 @@ export const SELF_REGISTERING_STAFF: Role[] = ['barangay', 'cleanup_team'];
 
 export type AccountStatus = 'active' | 'pending' | 'rejected' | 'inactive' | 'removed';
 
-/** Set on Barangay Captain / Barangay Official sign-ups, which must pass an ID + face check. */
+/** Set on Barangay Officials sign-ups, which must pass an ID + selfie check. */
 export type IdVerificationStatus = 'pending' | 'approved' | 'rejected';
 
 export const ID_TYPE_LABELS: Record<string, string> = {

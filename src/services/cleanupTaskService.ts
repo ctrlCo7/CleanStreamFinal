@@ -25,7 +25,7 @@ export const newTaskDoc = (data: NewTaskData) => ({
   ...data,
   beforePhotoURLs: [],
   afterPhotoURLs: [],
-  // The status given (proposed, declined, or assigned for a Captain's own approved schedule).
+  // The status given (proposed, declined, or assigned for an official's own approved schedule).
   status: (data.status ?? 'proposed') as CleanupTaskStatus,
   createdAt: serverTimestamp(),
   updatedAt: serverTimestamp(),
@@ -42,11 +42,11 @@ export const getCleanupTaskById = async (taskId: string): Promise<CleanupTask | 
   return { id: snap.id, ...snap.data() } as CleanupTask;
 };
 
-/** The task states a crew may see: approved by the Captain, and what followed. */
+/** The task states a crew may see: approved by an official, and what followed. */
 export const CREW_VISIBLE_STATUSES: CleanupTaskStatus[] = ['assigned', 'accepted', 'in_progress', 'completed', 'cancelled'];
 
 export const getTasksByTeam = async (teamId: string): Promise<CleanupTask[]> => {
-  // A crew only ever sees schedules the Barangay Captain approved (not proposals, declined or
+  // A crew only ever sees schedules an official approved (not proposals, declined or
   // rejected ones). The security rules enforce this, so the query must ask only for those.
   const q = query(
     collection(db, COL),

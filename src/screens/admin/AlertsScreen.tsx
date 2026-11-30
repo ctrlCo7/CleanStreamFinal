@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, SafeAreaView, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { BackTitle } from '../../components/common/BackTitle';
 import { useTheme } from '../../hooks/useTheme';
 import { ThemeColors } from '../../constants/theme';
 import { Badge } from '../../components/common/Badge';
@@ -20,7 +21,7 @@ export default function AdminAlertsScreen() {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const navigation = useNavigation<Nav>();
   const { user } = useAppSelector((s) => s.auth);
-  // Its own live list of this Captain's barangay reports, so alerts show even when the
+  // Its own live list of this official's barangay reports, so alerts show even when the
   // Dashboard hasn't loaded reports yet (before, the list could be empty except for the
   // "unread conversations" item, and every tap went to Messages).
   const [reports, setReports] = useState<WasteReport[]>([]);
@@ -109,7 +110,7 @@ export default function AdminAlertsScreen() {
     }
     // Only the separate "unread conversations" item goes to the Messages tab.
     if (alert.id === 'unread_messages') {
-      navigation.navigate('AdminTabs', { screen: 'AdminMessages' } as never);
+      navigation.navigate('BarangayTabs', { screen: 'BarangayMessages' } as never);
       return;
     }
     dismiss(alert.id);
@@ -129,7 +130,7 @@ export default function AdminAlertsScreen() {
         authorId: user.uid,
         authorName: `${user.firstName} ${user.lastName}`,
         targetRoles: ['barangay'],
-        // Only this Captain's own barangay's officials.
+        // Only this official's own barangay's officials.
         targetBarangayIds: user.barangayId ? [user.barangayId] : [],
         priority: urgent ? 'urgent' : 'normal',
         type: 'general',
@@ -153,7 +154,7 @@ export default function AdminAlertsScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Alerts</Text>
+        <BackTitle title="Alerts" style={styles.headerTitle} />
         <View style={{ flexDirection: 'row', gap: 6 }}>
           <TouchableOpacity style={styles.clearBtn} onPress={() => setComposerOpen((v) => !v)}>
             <Text style={styles.clearBtnText}>{composerOpen ? 'Cancel' : '+ Instruction'}</Text>

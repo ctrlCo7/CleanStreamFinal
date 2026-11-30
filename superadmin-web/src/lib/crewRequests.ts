@@ -1,4 +1,4 @@
-// Cleanup team (crew) account requests sent from the app by officials and Barangay Captains.
+// Cleanup team (crew) account requests sent from the app by Barangay Officials.
 // The Super Admin creates the account (then the request is marked approved) or declines it with
 // a reason; either way the requester gets an in-app notification.
 import {
@@ -15,7 +15,7 @@ export interface CrewRequest {
   barangay: string;
   requestedBy: string;
   requestedByName: string;
-  requestedByRole: 'admin' | 'barangay';
+  requestedByRole: 'barangay';
   teamName: string;
   crewSize: number;
   leaderName?: string;
@@ -42,7 +42,7 @@ export const toCrewRequest = (id: string, d: Record<string, unknown>): CrewReque
   barangay: str(d.barangay) ?? str(d.barangayId) ?? '—',
   requestedBy: str(d.requestedBy) ?? '',
   requestedByName: str(d.requestedByName) ?? '—',
-  requestedByRole: d.requestedByRole === 'admin' ? 'admin' : 'barangay',
+  requestedByRole: 'barangay',
   teamName: str(d.teamName) ?? 'Cleanup crew',
   crewSize: typeof d.crewSize === 'number' ? d.crewSize : 0,
   leaderName: str(d.leaderName),
@@ -110,7 +110,7 @@ export async function markApproved(actor: Actor, r: CrewRequest, account: { uid:
     accountUid: account.uid, accountEmail: account.email,
   });
   await audit(actor, 'crew_request.approve', r, account,
-    `Requested by ${r.requestedByName} (${r.requestedByRole === 'admin' ? 'Captain' : 'Official'}), ${r.crewSize} workers`);
+    `Requested by ${r.requestedByName} (Barangay Officials), ${r.crewSize} workers`);
   await notifyRequester(actor, r, 'Cleanup team account created',
     `"${r.teamName}" now has an account (${account.email}). You can assign it to cleanups in Brgy. ${r.barangay}.`);
 }

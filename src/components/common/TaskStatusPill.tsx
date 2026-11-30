@@ -9,7 +9,7 @@ import { CleanupTask } from '../../types';
  */
 export function describeTask(task: Pick<CleanupTask, 'status' | 'confirmedAt'>): { label: string; tone: 'new' | 'active' | 'wait' | 'done' | 'bad' } {
   switch (task.status) {
-    case 'proposed': return { label: 'Awaiting Captain', tone: 'wait' };
+    case 'proposed': return { label: 'Awaiting approval', tone: 'wait' };
     case 'declined': return { label: 'Declined: conflict', tone: 'bad' };
     case 'rejected': return { label: 'Rejected', tone: 'bad' };
     case 'assigned': return { label: 'Approved', tone: 'new' };

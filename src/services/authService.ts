@@ -13,8 +13,8 @@ import { IdentityEvidence, User, UserRole } from '../types';
 import { auth, db } from './firebase';
 import { submitIdentityEvidence } from './identityVerificationService';
 
-/** Admin and Barangay Official sign-ups must have their ID and face verified by the Super Admin. */
-export const requiresIdentityCheck = (role: UserRole): boolean => role === 'admin' || role === 'barangay';
+/** Barangay Officials sign-ups must have their ID and selfies checked by the Super Admin. */
+export const requiresIdentityCheck = (role: UserRole): boolean => role === 'barangay';
 
 export const registerUser = async (
   email: string,

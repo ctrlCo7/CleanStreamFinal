@@ -45,7 +45,7 @@ export function CrewRequestsProvider({ children }: { children: ReactNode }) {
       for (const id of fresh) {
         const r = list.find((x) => x.id === id);
         if (!r) continue;
-        const who = `${r.requestedByName} (${r.requestedByRole === 'admin' ? 'Captain' : 'Official'})`;
+        const who = `${r.requestedByName} (Barangay Officials)`;
         toast.success(`New cleanup team request from Brgy. ${r.barangay}: "${r.teamName}", by ${who}`);
         desktopAlert('New cleanup team request', `Brgy. ${r.barangay} asks for "${r.teamName}" (${r.crewSize} workers).`);
       }

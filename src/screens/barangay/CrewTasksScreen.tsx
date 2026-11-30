@@ -19,17 +19,17 @@ type Segment = 'approval' | 'needs' | 'progress' | 'done';
 const isDone = (t: CleanupTask) => t.status === 'completed';
 
 const SEGMENTS: { key: Segment; label: string }[] = [
-  { key: 'approval', label: 'Awaiting Captain' },
+  { key: 'approval', label: 'Awaiting approval' },
   { key: 'needs', label: 'Needs new schedule' },
   { key: 'progress', label: 'In progress' },
   { key: 'done', label: 'Done' },
 ];
 
 const EMPTY: Record<Segment, { title: string; body: string }> = {
-  approval: { title: 'Nothing waiting for approval', body: 'Schedules you propose wait here until the Barangay Captain approves or rejects them.' },
-  needs: { title: 'Nothing needs a new schedule', body: 'Schedules declined for a conflict, rejected by the Captain, or turned down by the crew show up here.' },
+  approval: { title: 'Nothing waiting for approval', body: 'Older schedules that still need approval wait here until an official approves or rejects them.' },
+  needs: { title: 'Nothing needs a new schedule', body: 'Schedules declined for a conflict, rejected, or turned down by the crew show up here.' },
   progress: { title: 'No cleanups in progress', body: 'Approved cleanups show up here until the crew finishes.' },
-  done: { title: 'No finished cleanups yet', body: 'Finished cleanups are listed here. The Barangay Captain confirms them.' },
+  done: { title: 'No finished cleanups yet', body: 'Finished cleanups are listed here. A Barangay Official confirms them.' },
 };
 
 export default function CrewTasksScreen({ navigation }: Props) {
@@ -139,7 +139,7 @@ export default function CrewTasksScreen({ navigation }: Props) {
               <Text style={styles.sub}>Crew: {t.assignedTeamName || 'Not set'}</Text>
               <Text style={styles.sub}>{formatDateKey(t.scheduledDate)}, {formatHHmm(t.startTime)} to {formatHHmm(t.endTime)}</Text>
               {t.status === 'rejected' && !!t.rejectionRemarks && (
-                <Text style={styles.decline} numberOfLines={3}>Captain: {t.rejectionRemarks}</Text>
+                <Text style={styles.decline} numberOfLines={3}>{t.rejectedByName ?? 'Rejected'}: {t.rejectionRemarks}</Text>
               )}
               {(t.status === 'cancelled' || t.status === 'declined') && !!t.declineReason && (
                 <Text style={styles.decline} numberOfLines={2}>Reason: {t.declineReason}</Text>

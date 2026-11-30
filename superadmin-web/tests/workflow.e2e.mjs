@@ -5,6 +5,9 @@ import {
   doc, getDoc, getDocs, setDoc, updateDoc, addDoc, collection, query, where, arrayUnion, serverTimestamp, runTransaction,
 } from 'firebase/firestore';
 
+// Note: the Barangay Captain role was merged into Barangay Officials. This walk-through still
+// uses an older account stored as 'admin' ("captain"), which the rules treat as an official;
+// it checks that accounts created before the merge keep working.
 /**
  * QA: one waste report followed through the whole workflow, from the citizen's sign-up and the
  * official's verification to the crew's cleanup, the Captain's confirmation and the citizen

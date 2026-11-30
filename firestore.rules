@@ -27,7 +27,7 @@ service cloud.firestore {
       return isAuthenticated() && getUserData().role == role && inGoodStanding();
     }
 
-    // Admin and Barangay Official sign-ups must have their ID and face checked by the
+    // Barangay Official sign-ups must have their ID and selfies checked by the
     // Super Admin. Until then the profile is marked idVerification == 'pending' (or
     // 'rejected') and carries NO staff powers. Accounts without the field (everyone who
     // existed before this check, and accounts the Super Admin created) are unaffected.
@@ -35,7 +35,7 @@ service cloud.firestore {
       return getUserData().get('idVerification', 'approved') == 'approved' && emailConfirmed();
     }
 
-    // Citizens, officials and Captains who sign themselves up must confirm their email address
+    // Citizens and officials who sign themselves up must confirm their email address
     // before they can report or use staff powers. Their profile carries
     // emailVerificationRequired: true (set at sign-up, can't be removed by them). Accounts
     // created before this check, and accounts the Super Admin creates, don't carry it.
@@ -44,10 +44,16 @@ service cloud.firestore {
           || request.auth.token.email_verified == true;
     }
 
-    // The Barangay Captain: the head of one barangay, over its officials (stored role 'admin').
-    // Everything a Captain may do is limited to their own barangay.
+    // Barangay Officials (stored role 'barangay') run their own barangay. The separate Barangay
+    // Captain role was merged into them: accounts still stored as 'admin' from before the merge
+    // count as officials, and officials hold every power the Captain used to have. isAdmin(),
+    // isCaptainOf() and isBarangayOfficer() therefore all mean "a Barangay Official".
+    function isOfficial() {
+      return isAuthenticated() && getUserData().role in ['barangay', 'admin'] && idCleared() && inGoodStanding();
+    }
+
     function isAdmin() {
-      return hasRole('admin') && idCleared();
+      return isOfficial();
     }
 
     function isCaptainOf(barangayId) {
@@ -65,7 +71,7 @@ service cloud.firestore {
     }
 
     function isBarangayOfficer() {
-      return hasRole('barangay') && idCleared();
+      return isOfficial();
     }
 
     function isCleanupTeam() {
@@ -106,7 +112,7 @@ service cloud.firestore {
     // citizens read own profile; admin reads all; barangay reads members;
     // only the Super Admin can create arbitrary accounts or change/remove anyone's.
     match /users/{userId} {
-      // Staff only see the people of their OWN barangay (crews, officials, the Captain, residents);
+      // Staff only see the people of their OWN barangay (crews, officials, residents);
       // personal details of other barangays' people stay private. The Super Admin sees everyone.
       allow read: if isOwner(userId) || isSuperAdmin()
                   || ((isAdmin() || isBarangayOfficer()) && inMyBarangay(resource.data.get('barangayId', null)));
@@ -121,7 +127,7 @@ service cloud.firestore {
                         && request.resource.data.get('emailVerificationRequired', false) == true
                         // Cleanup-team accounts are created only by the Super Admin (web portal).
                         && (request.resource.data.role == 'citizen'
-                            || (request.resource.data.role in ['barangay', 'admin']
+                            || (request.resource.data.role == 'barangay'
                                 && request.resource.data.get('idVerification', '') == 'pending')))
                     || isSuperAdmin();
       // Owners can't touch privileged fields, except resubmitting after a rejection
@@ -174,7 +180,7 @@ service cloud.firestore {
     // ─── Reports ───────────────────────────────────────────────────────────────
     match /reports/{reportId} {
       // The Super Admin oversees every barangay in Cebu City and reads all reports. Everyone
-      // else (citizens, officials, crews, the Admin) only sees their own barangay's reports,
+      // else (citizens, officials, crews) only sees their own barangay's reports,
       // plus any report they filed themselves: queries must filter on barangayId or userId.
       // An account without a barangay sees only its own reports.
       // A report that doesn't exist yet can be checked for (the offline queue asks "did my
@@ -223,9 +229,9 @@ service cloud.firestore {
                         && resource.data.status == 'pending'
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(ownerReportFields())) ||
 
-                      // Barangay official: VERIFICATION ONLY -- verify or reject a pending (or verified)
-                      // report in their own barangay, touching only the verification fields. Scheduling
-                      // (assigned) and closing (completed) are the Captain's.
+                      // Barangay official: verify or reject a pending (or verified) report in their own
+                      // barangay. (Officials also match the broader branch below, which covers scheduling
+                      // and closing.)
                       (isBarangayOfficer()
                         && inMyBarangay(resource.data.barangayId)
                         && resource.data.status in ['pending', 'verified']
@@ -241,7 +247,7 @@ service cloud.firestore {
                         && request.resource.data.status == 'in_progress'
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'statusHistory'])) ||
 
-                      // Captain: any other change, only for their own barangay's reports
+                      // official: any other change, only for their own barangay's reports
                       (isAdmin() && inMyBarangay(resource.data.barangayId))
                     );
 
@@ -262,12 +268,12 @@ service cloud.firestore {
 
     // ─── Field Checkpoints (barangay officer patrol/inspection reports) ─────────
     match /fieldCheckpoints/{checkpointId} {
-      // Owner reads their own submissions; the Captain reviews/verifies their barangay's;
+      // Owner reads their own submissions; an official reviews/verifies their barangay's;
       // the Super Admin reads them all for inspection-compliance figures.
       allow read: if isAuthenticated()
                   && (isOwner(resource.data.userId) || isCaptainOf(resource.data.barangayId) || isSuperAdmin());
       allow create: if isBarangayOfficer() && request.resource.data.userId == currentUid();
-      // Only the Captain or Super Admin can verify, and only the verification fields may change
+      // Only an official or the Super Admin can verify, and only the verification fields may change
       allow update: if (isCaptainOf(resource.data.barangayId) || isSuperAdmin())
                     && request.resource.data.diff(resource.data).affectedKeys()
                         .hasOnly(['status', 'verifiedBy', 'verifiedByName', 'verifiedAt']);
@@ -275,7 +281,7 @@ service cloud.firestore {
     }
 
     // ─── Checkpoints (named waterway monitoring points) ───────────────────────
-    // Set up by the Super Admin (or a Captain for their barangay): location, assigned officials and inspection days.
+    // Set up by the Super Admin (or an official for their barangay): location, assigned officials and inspection days.
     // An official can only stamp "last inspected" on a checkpoint in their own barangay.
     match /checkpoints/{checkpointId} {
       allow read: if isAuthenticated();
@@ -291,7 +297,7 @@ service cloud.firestore {
                                       'inspectionStartedAt', 'inspectionStartedBy', 'inspectionStartedByName']));
     }
 
-    // ─── Checkpoint Alarms (each Captain sets their barangay's daily check time; ─
+    // ─── Checkpoint Alarms (each official sets their barangay's daily check time; ─
     // ─── officials can read it but not change it) ─────────────────────────────
     match /checkpointAlarms/{barangayId} {
       allow read: if isAuthenticated();
@@ -300,13 +306,13 @@ service cloud.firestore {
 
     // ─── Cleanup Tasks ──────────────────────────────────────────────────────────
     match /cleanupTasks/{taskId} {
-      // The Super Admin every barangay's; the Admin and officials only their own barangay's;
+      // The Super Admin every barangay's; officials only their own barangay's;
       // a crew leader only their own tasks.
       allow read: if isAuthenticated() && (
                     isSuperAdmin() ||
                     (isAdmin() && inMyBarangay(resource.data.barangayId)) ||
                     (isBarangayOfficer() && sameBarangay(resource.data.barangayId)) ||
-                    // Only once the Captain approved it: proposals, and declined or rejected
+                    // Only once an official approved it: proposals, and declined or rejected
                     // schedules, never reach the crew (also matches the app's crew queries).
                     (isCleanupTeam() && resource.data.assignedTeamId == currentUid()
                       && resource.data.status in ['assigned', 'accepted', 'in_progress', 'completed', 'cancelled']) ||
@@ -326,14 +332,14 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/reports/$(reportId)).data.get('barangayId', '');
       }
 
-      // Fields only the Barangay Captain may set: approving a schedule and closing a cleanup.
+      // Fields only an official may set: approving a schedule and closing a cleanup.
       function captainOnlyFields() {
         return ['approvedByUserId', 'approvedByName', 'approvedAt', 'rejectedByUserId', 'rejectedByName',
                 'rejectionRemarks', 'confirmedByUserId', 'confirmedAt', 'recordedByUserId', 'recordedByName'];
       }
 
       // Proposed by an official (status 'proposed', or 'declined' when the automatic conflict
-      // check refused it), or scheduled by the Captain (who may also approve it at once:
+      // check refused it), or scheduled by an official (who may also approve it at once:
       // 'assigned'). Always for their own barangay, as themselves, with that barangay's crew.
       allow create: if isAuthenticated()
                     && request.resource.data.assignedByUserId == currentUid()
@@ -348,15 +354,14 @@ service cloud.firestore {
                     );
 
       allow update: if isAuthenticated() && (
-                      // Captain: approves / rejects / declines schedules and closes cleanups. The task
+                      // Official: approves / rejects / declines schedules and closes cleanups. The task
                       // can't move to another barangay or report; a new crew must be the same barangay's.
                       (isAdmin() && inMyBarangay(resource.data.barangayId)
                         && request.resource.data.barangayId == resource.data.barangayId
                         && request.resource.data.reportId == resource.data.reportId
                         && (request.resource.data.assignedTeamId == resource.data.assignedTeamId
                             || crewOfBarangay(request.resource.data.assignedTeamId, resource.data.barangayId))) ||
-                      // Official: may edit details, but never the status or any approval/closing field --
-                      // only the Captain can approve, reject or finalize a cleanup schedule.
+                      // Narrower official branch kept from before the merge (officials also match the one above).
                       (isBarangayOfficer() && inMyBarangay(resource.data.barangayId)
                         && request.resource.data.barangayId == resource.data.barangayId
                         && request.resource.data.reportId == resource.data.reportId
@@ -386,7 +391,7 @@ service cloud.firestore {
     // ─── Cleanup Events ────────────────────────────────────────────────────────
     match /cleanupEvents/{eventId} {
       allow read: if isAuthenticated();
-      // Created by the Captain or an official, for their own barangay, always as themselves.
+      // Created by an official, for their own barangay, always as themselves.
       allow create: if isAuthenticated()
                     && request.resource.data.organizedBy == currentUid()
                     && (isCaptainOf(request.resource.data.barangayId)
@@ -438,10 +443,10 @@ service cloud.firestore {
     }
 
     // ─── Staff directory (who to notify in a barangay) ──────────────────────────
-    // Only account ids, no personal details. Officials and the Captain add only THEMSELVES,
+    // Only account ids, no personal details. Officials add only THEMSELVES,
     // only in their own barangay, and can't remove anyone; the Super Admin maintains it.
     // ─── Cleanup team account requests ──────────────────────────────────────────
-    // An official or the Captain asks the Super Admin for a crew account for THEIR barangay.
+    // An official asks the Super Admin for a crew account for THEIR barangay.
     // Only the Super Admin answers (creates the account, or declines with a reason); the
     // requester may withdraw their own request while it is still waiting. Never deleted.
     match /crewRequests/{requestId} {
@@ -449,7 +454,7 @@ service cloud.firestore {
       allow create: if isAdminOrBarangay()
                     && request.resource.data.requestedBy == currentUid()
                     && inMyBarangay(request.resource.data.barangayId)
-                    && request.resource.data.requestedByRole == getUserData().role
+                    && request.resource.data.requestedByRole == 'barangay'
                     && request.resource.data.status == 'pending'
                     && request.resource.data.keys().hasOnly(['barangayId', 'barangay', 'requestedBy', 'requestedByName', 'requestedByRole',
                          'teamName', 'crewSize', 'leaderName', 'leaderEmail', 'leaderPhone', 'reason', 'status', 'createdAt'])
@@ -521,7 +526,7 @@ service cloud.firestore {
     // ─── Announcements ──────────────────────────────────────────────────────────
     match /announcements/{announcementId} {
       allow read: if isAuthenticated() && resource.data.isActive == true;
-      // A Captain posts only to their own barangay's officials.
+      // An official posts only to their own barangay's officials.
       allow create: if isAdmin()
                     && request.resource.data.authorId == currentUid()
                     && request.resource.data.targetBarangayIds == [getUserData().barangayId];
@@ -537,7 +542,7 @@ service cloud.firestore {
 
     // ─── Activity Logs ──────────────────────────────────────────────────────────
     match /activityLogs/{logId} {
-      // Users see their own logs; the Captain their barangay's (activity log); the Super Admin all
+      // Users see their own logs; an official their barangay's (activity log); the Super Admin all
       allow read: if isSuperAdmin()
                   || (isAuthenticated() && resource.data.userId == currentUid())
                   || isCaptainOf(resource.data.get('barangayId', null));

@@ -63,7 +63,7 @@ describe('account form with a typed barangay', () => {
     expect(validateNewAccount({ ...base, role: 'barangay', barangayName: '' }).barangayId).toBe('Enter the barangay.');
   });
   it('asks Admins for a barangay too (they only see its reports)', () => {
-    expect(validateNewAccount({ ...base, role: 'admin' }).barangayId).toBeTruthy();
-    expect(validateNewAccount({ ...base, role: 'admin', barangayName: 'Lahug' })).toEqual({});
+    expect(validateNewAccount({ ...base, role: 'barangay' }).barangayId).toBeTruthy();
+    expect(validateNewAccount({ ...base, role: 'barangay', barangayName: 'Lahug' })).toEqual({});
   });
 });

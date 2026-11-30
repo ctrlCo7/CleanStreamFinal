@@ -12,7 +12,7 @@ import { RootStackParamList } from '../../types';
 type Props = NativeStackScreenProps<RootStackParamList, 'VerificationPending'>;
 
 /**
- * Everything an Admin or Barangay Official applicant sees until the Super Admin approves their
+ * Everything a Barangay Officials applicant sees until the Super Admin approves their
  * ID. They have no app access yet; this screen follows the decision live and lets the app
  * open as soon as they are approved.
  */
@@ -41,7 +41,7 @@ export default function VerificationPendingScreen({ navigation }: Props) {
   if (!user) return null;
   const rejected = user.idVerification === 'rejected';
   const missing = user.idVerification === 'pending' && evidenceSent === false;
-  const roleLabel = user.role === 'admin' ? 'Barangay Captain' : 'Barangay Official';
+  const roleLabel = 'Barangay Officials';
 
   const resubmit = () => navigation.navigate('IdentityVerification', { mode: 'resubmit', firstName: user.firstName, lastName: user.lastName });
 

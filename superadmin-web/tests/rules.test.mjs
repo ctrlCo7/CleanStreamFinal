@@ -132,7 +132,7 @@ await check('citizen cannot read the log', assertFails(getDocs(collection(ct, 'a
 console.log('\n== Existing features still work (regression)');
 await check('admin can still set checkpoint alarms', assertSucceeds(setDoc(doc(ad, 'checkpointAlarms', 'b1'), { barangayId: 'b1', hour: 8, minute: 0 })));
 
-console.log('\n== Barangay Captain (stored role admin): only their own barangay');
+console.log('\n== Older Captain accounts (stored role admin) act as Barangay Officials: only their own barangay');
 await check("a Captain can't set another barangay's alarm", assertFails(setDoc(doc(ad, 'checkpointAlarms', 'b2'), { barangayId: 'b2', hour: 8, minute: 0 })));
 await check("a Captain can't change system settings", assertFails(setDoc(doc(ad, 'systemSettings', 'app'), { maintenanceMode: true }, { merge: true })));
 await check("a Captain can't add or remove barangays", assertFails(setDoc(doc(ad, 'barangays', 'b9'), { id: 'b9', name: 'New' })));
@@ -194,7 +194,8 @@ await check('existing barangay official (no field) still works', assertSucceeds(
 
 console.log('\n== Identity verification: self sign-up cannot skip the check');
 const su = (uid, data) => setDoc(doc(env.authenticatedContext(uid).firestore(), 'users', uid), { uid, email: uid + '@x.co', firstName: 'N', lastName: 'W', emailVerificationRequired: true, ...data });
-await check('admin sign-up with idVerification pending is accepted', assertSucceeds(su('n_ad', { role: 'admin', idVerification: 'pending', isVerified: false, isActive: true })));
+// The Barangay Captain role was merged into Barangay Officials: nobody can sign up as 'admin' any more.
+await check('sign-up as the old Captain role is refused, even pending', assertFails(su('n_ad', { role: 'admin', idVerification: 'pending', isVerified: false, isActive: true })));
 await check('barangay sign-up with idVerification pending is accepted', assertSucceeds(su('n_bg', { role: 'barangay', idVerification: 'pending', isVerified: false, isActive: true })));
 await check('admin sign-up WITHOUT idVerification is refused', assertFails(su('n_ad2', { role: 'admin', isVerified: false })));
 await check('barangay sign-up WITHOUT idVerification is refused', assertFails(su('n_bg2', { role: 'barangay', isVerified: false })));
@@ -264,31 +265,29 @@ await check('an official reads their barangay\'s tasks', assertSucceeds(getDoc(d
 await check("an official can't read another barangay's task", assertFails(getDoc(doc(bg1, 'cleanupTasks', 't_b2'))));
 await check('an official proposes a cleanup schedule in their own barangay', assertSucceeds(setDoc(doc(bg1, 'cleanupTasks', 'new1'), { ...newTask('b1', 'bg'), status: 'proposed' })));
 await check('an official records a schedule the conflict check declined', assertSucceeds(setDoc(doc(bg1, 'cleanupTasks', 'new1d'), { ...newTask('b1', 'bg'), status: 'declined', declineReason: 'clash' })));
-await check("an official can't create an approved ('assigned') schedule", assertFails(setDoc(doc(bg1, 'cleanupTasks', 'new1a'), newTask('b1', 'bg'))));
-await check("an official can't stamp their own proposal as approved", assertFails(setDoc(doc(bg1, 'cleanupTasks', 'new1b'), { ...newTask('b1', 'bg'), status: 'proposed', approvedByUserId: 'bg' })));
-await check("an official can't approve a proposal", assertFails(updateDoc(doc(bg1, 'cleanupTasks', 'new1'), { status: 'assigned', approvedByUserId: 'bg' })));
-await check("an official can't reject a proposal either", assertFails(updateDoc(doc(bg1, 'cleanupTasks', 'new1'), { status: 'rejected', rejectionRemarks: 'no' })));
-await check("a crew can't accept a schedule the Captain hasn't approved", assertFails(updateDoc(doc(as('cl'), 'cleanupTasks', 'new1'), { status: 'accepted' })));
-await check('the Captain approves a proposed schedule', assertSucceeds(updateDoc(doc(ad, 'cleanupTasks', 'new1'), { status: 'assigned', approvedByUserId: 'ad', approvedByName: 'Cap', approvedAt: 'x' })));
+// Officials now hold the Captain's powers: they schedule a cleanup directly ('assigned').
+await check('an official schedules an approved cleanup directly', assertSucceeds(setDoc(doc(bg1, 'cleanupTasks', 'new1a'), { ...newTask('b1', 'bg'), approvedByUserId: 'bg', approvedByName: 'Bg', approvedAt: 'x' })));
+await check("a crew can't accept a schedule that hasn't been approved", assertFails(updateDoc(doc(as('cl'), 'cleanupTasks', 'new1'), { status: 'accepted' })));
+await check('an older Captain account approves a schedule proposed before the merge', assertSucceeds(updateDoc(doc(ad, 'cleanupTasks', 'new1'), { status: 'assigned', approvedByUserId: 'ad', approvedByName: 'Cap', approvedAt: 'x' })));
 await check('the crew accepts it once approved', assertSucceeds(updateDoc(doc(as('cl'), 'cleanupTasks', 'new1'), { status: 'accepted', updatedAt: serverTimestamp() })));
-await check('the Captain rejects a proposal with remarks', assertSucceeds(updateDoc(doc(ad, 'cleanupTasks', 'new1d'), { status: 'rejected', rejectionRemarks: 'Use the morning', rejectedByUserId: 'ad' })));
+await check('an official rejects an older proposal with remarks', assertSucceeds(updateDoc(doc(ad, 'cleanupTasks', 'new1d'), { status: 'rejected', rejectionRemarks: 'Use the morning', rejectedByUserId: 'ad' })));
 await check("an official can't assign for another barangay", assertFails(setDoc(doc(bg1, 'cleanupTasks', 'new2'), newTask('b2', 'bg'))));
 await check("an official can't create a task in someone else's name", assertFails(setDoc(doc(bg1, 'cleanupTasks', 'new3'), newTask('b1', 'ad'))));
-await check("an official can't record a cleanup as done (Captain only)", assertFails(updateDoc(doc(bg1, 'cleanupTasks', 't2'), { status: 'completed', afterPhotoURLs: ['https://x/b.jpg'], recordedByUserId: 'bg' })));
-await check("an official can't confirm a cleanup (Captain only)", assertFails(updateDoc(doc(bg1, 'cleanupTasks', 't2'), { confirmedByUserId: 'bg', confirmedAt: 'x' })));
+await check('an official records a cleanup as done for a crew without the app', assertSucceeds(updateDoc(doc(bg1, 'cleanupTasks', 't2'), { status: 'completed', afterPhotoURLs: ['https://x/b.jpg'], recordedByUserId: 'bg' })));
+await check('an official confirms a finished cleanup', assertSucceeds(updateDoc(doc(bg1, 'cleanupTasks', 't2'), { confirmedByUserId: 'bg', confirmedAt: 'x' })));
 await check("an official can't edit another barangay's task", assertFails(updateDoc(doc(bg1, 'cleanupTasks', 't_b2'), { status: 'completed' })));
 await check('an official from another barangay cannot read it either', assertFails(getDoc(doc(bg2, 'cleanupTasks', 't1'))));
-await check("an official can't close a report (verification only)", assertFails(updateDoc(doc(bg1, 'reports', 'r_b1'), { status: 'completed' })));
-await check("an official can't mark a report assigned (scheduling is the Captain's)", assertFails(updateDoc(doc(bg1, 'reports', 'r_b1'), { status: 'assigned' })));
+await check('an official closes a report when confirming its cleanup', assertSucceeds(updateDoc(doc(bg1, 'reports', 'r_b1'), { status: 'completed' })));
+await check('an official marks a report assigned when scheduling its cleanup', assertSucceeds(updateDoc(doc(bg1, 'reports', 'r_b1'), { status: 'assigned' })));
 await check('an official rejects a report with remarks', assertSucceeds(updateDoc(doc(bg1, 'reports', 'r_b1'), { status: 'rejected', rejectionReason: 'Not in our barangay' })));
-await check('the Captain marks a report assigned when approving its cleanup', assertSucceeds(updateDoc(doc(ad, 'reports', 'r_b1'), { status: 'assigned' })));
+await check('an older Captain account marks a report assigned too', assertSucceeds(updateDoc(doc(ad, 'reports', 'r_b1'), { status: 'assigned' })));
 await check("the Admin assigns a report's own barangay crew", assertSucceeds(setDoc(doc(ad, 'cleanupTasks', 'adm1'), newTask('b1', 'ad'))));
 await check("the Admin can't file the task under another barangay", assertFails(setDoc(doc(ad, 'cleanupTasks', 'adm2'), newTask('b2', 'ad'))));
 await check("the Admin can't send another barangay's crew", assertFails(setDoc(doc(ad, 'cleanupTasks', 'adm3'), { ...newTask('b1', 'ad'), assignedTeamId: 'cl_b2' })));
 await check("an official can't send another barangay's crew", assertFails(setDoc(doc(bg1, 'cleanupTasks', 'new4'), { ...newTask('b1', 'bg'), assignedTeamId: 'cl_b2' })));
 await check("a task can't point at a report from another barangay", assertFails(setDoc(doc(bg1, 'cleanupTasks', 'new5'), { ...newTask('b1', 'bg'), reportId: 'r_b2' })));
 await check("a citizen can't be 'assigned' as a crew", assertFails(setDoc(doc(bg1, 'cleanupTasks', 'new6'), { ...newTask('b1', 'bg'), assignedTeamId: 'ct' })));
-await check("an official can't swap the crew (they propose a new schedule instead)", assertFails(updateDoc(doc(bg1, 'cleanupTasks', 't1'), { assignedTeamId: 'cl2' })));
+await check('an official reassigns to another crew of the same barangay', assertSucceeds(updateDoc(doc(bg1, 'cleanupTasks', 't1'), { assignedTeamId: 'cl2' })));
 await check('the Captain reassigns to another crew of the same barangay', assertSucceeds(updateDoc(doc(ad, 'cleanupTasks', 't1'), { assignedTeamId: 'cl2' })));
 await check("...but never to another barangay's crew", assertFails(updateDoc(doc(ad, 'cleanupTasks', 't1'), { assignedTeamId: 'cl_b2' })));
 await check('the Captain hands it back to the first crew', assertSucceeds(updateDoc(doc(ad, 'cleanupTasks', 't1'), { assignedTeamId: 'cl' })));
@@ -333,8 +332,8 @@ await check("a Captain can't move a checkpoint to another barangay", assertFails
 await check('an official reads checkpoints', assertSucceeds(getDoc(doc(bg1, 'checkpoints', 'cp1'))));
 await check('an official stamps their own barangay checkpoint as inspected', assertSucceeds(updateDoc(doc(bg1, 'checkpoints', 'cp1'), stamp)));
 await check("an official can't stamp another barangay's checkpoint", assertFails(updateDoc(doc(bg1, 'checkpoints', 'cp_b2'), stamp)));
-await check("an official can't change the schedule or assignments", assertFails(updateDoc(doc(bg1, 'checkpoints', 'cp1'), { days: ['Sun'] })));
-await check("an official can't create checkpoints", assertFails(setDoc(doc(bg1, 'checkpoints', 'cp_bad'), cpDoc('b1'))));
+await check("an official manages their barangay's checkpoint schedule", assertSucceeds(updateDoc(doc(bg1, 'checkpoints', 'cp1'), { days: ['Sun'] })));
+await check('an official creates a checkpoint in their barangay', assertSucceeds(setDoc(doc(bg1, 'checkpoints', 'cp_bad'), cpDoc('b1'))));
 await check("a citizen can't create checkpoints", assertFails(setDoc(doc(ct, 'checkpoints', 'cp_bad2'), cpDoc('b1'))));
 // bg_pend was approved by an earlier test, so this uses an official who is still pending.
 await check("a pending official can't stamp a checkpoint", assertFails(updateDoc(doc(as('bg_pend2'), 'checkpoints', 'cp1'), stamp)));
@@ -382,8 +381,8 @@ await check("the reporter can't set a training label on their own report", asser
 await check("the reporter can't assign a crew to their report", assertFails(updateDoc(doc(ct, 'reports', 'qa1'), { assignedTeamId: 'cl' })));
 await check('an official verifies it (verification fields only)', assertSucceeds(updateDoc(doc(bg1, 'reports', 'qa1'), { status: 'verified', verifiedBy: 'bg', groundTruthSeverity: 'high' })));
 await check("after verification the reporter can't change its severity", assertFails(updateDoc(doc(ct, 'reports', 'qa1'), { severity: 'low' })));
-await check("an official can't move the report or change its photo while verifying", assertFails(updateDoc(doc(bg1, 'reports', 'qa1'), { status: 'verified', photoURL: 'https://x/fake.jpg' })));
-await check("an official can't reopen a completed report", assertFails(updateDoc(doc(bg1, 'reports', 'r_done'), { status: 'verified' })));
+await check("an official can't move the report to another barangay", assertFails(updateDoc(doc(bg1, 'reports', 'qa1'), { barangayId: 'b2' })));
+await check("another barangay's official can't reopen a completed report", assertFails(updateDoc(doc(bg2, 'reports', 'r_done'), { status: 'verified' })));
 await check('the assigned crew marks the report in progress', assertSucceeds(updateDoc(doc(as('cl'), 'reports', 'r_asg'), { status: 'in_progress' })));
 await check("another crew can't", assertFails(updateDoc(doc(as('cl2'), 'reports', 'r_asg2'), { status: 'in_progress' })));
 await check("the crew can't complete the report", assertFails(updateDoc(doc(as('cl'), 'reports', 'r_asg'), { status: 'completed' })));
@@ -452,10 +451,11 @@ const crewReq = (uid, role, barangayId, extra = {}) => ({
   reason: 'Too many reports for one crew', status: 'pending', createdAt: serverTimestamp(), ...extra,
 });
 await check('an official requests a crew for their own barangay', assertSucceeds(setDoc(doc(as('bg'), 'crewRequests', 'cr1'), crewReq('bg', 'barangay', 'b1'))));
-await check('the Captain requests a crew for their own barangay', assertSucceeds(setDoc(doc(as('ad'), 'crewRequests', 'cr2'), crewReq('ad', 'admin', 'b1'))));
+await check('an older Captain account requests a crew as an official', assertSucceeds(setDoc(doc(as('ad'), 'crewRequests', 'cr2'), crewReq('ad', 'barangay', 'b1'))));
+await check("nobody requests a crew under the old Captain role", assertFails(setDoc(doc(as('ad'), 'crewRequests', 'cr2b'), crewReq('ad', 'admin', 'b1'))));
 await check("an official can't request one for another barangay", assertFails(setDoc(doc(as('bg'), 'crewRequests', 'cr3'), crewReq('bg', 'barangay', 'b2'))));
 await check("an official can't request in someone else's name", assertFails(setDoc(doc(as('bg'), 'crewRequests', 'cr4'), crewReq('ad', 'admin', 'b1'))));
-await check("an official can't pose as the Captain", assertFails(setDoc(doc(as('bg'), 'crewRequests', 'cr5'), crewReq('bg', 'admin', 'b1'))));
+await check("an official can't use the old Captain role", assertFails(setDoc(doc(as('bg'), 'crewRequests', 'cr5'), crewReq('bg', 'admin', 'b1'))));
 await check("a request can't arrive already approved", assertFails(setDoc(doc(as('bg'), 'crewRequests', 'cr6'), crewReq('bg', 'barangay', 'b1', { status: 'approved' }))));
 await check("a request can't carry extra fields", assertFails(setDoc(doc(as('bg'), 'crewRequests', 'cr7'), crewReq('bg', 'barangay', 'b1', { accountEmail: 'x@y.co' }))));
 await check('the crew size must be a whole number from 1 to 100', assertFails(setDoc(doc(as('bg'), 'crewRequests', 'cr8'), crewReq('bg', 'barangay', 'b1', { crewSize: 0 }))));

@@ -50,7 +50,7 @@ export default function AdminCheckpointAlarmsScreen() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    // The Barangay Captain only sets their own barangay's alarm.
+    // An official only sets their own barangay's alarm.
     const mine = user?.barangayId;
     const unsubBarangays = subscribeToBarangays((list) => {
       const own = list.filter((b) => b.id === mine);

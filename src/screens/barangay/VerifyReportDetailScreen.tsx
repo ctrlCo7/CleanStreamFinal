@@ -6,19 +6,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../../hooks/useTheme';
 import { ThemeColors } from '../../constants/theme';
-import { AIWasteType, CONCERN_LABELS, RootStackParamList, SeverityLevel, WasteReport } from '../../types';
+import { AIWasteType, CONCERN_LABELS, CleanupTask, RootStackParamList, SeverityLevel, WasteReport } from '../../types';
 import { formatPH } from '../../utils/phTime';
-import { formatDateKey } from '../../utils/dates';
 import { Badge } from '../../components/common/Badge';
 import { BackIcon } from '../../components/common/TabIcons';
 import { useAppSelector } from '../../store/hooks';
 import { getReportById, verifyReport, rejectReport, reportPhotos } from '../../services/reportsService';
 import { PhotoGallery } from '../../components/common/PhotoGallery';
-import { HOTSPOT_MIN_REPORTS } from '../../services/reportProximity';
+import { CleanupResultCard } from '../../components/report/CleanupResultCard';
+import { cleanupResultOf, latestCleanupTaskFor } from '../../services/crewService';
 import { WASTE_TYPE_LABELS } from '../../services/wasteAnalysis';
 import { canViewReport } from '../../services/assignmentRules';
 import { explainWriteError } from '../../utils/firestoreErrors';
-import { precisionLabel } from '../../utils/locationPrecision';
 import { notifyReportRejected, notifyReportVerified } from '../../services/workflowNotifications';
 
 const OTHER_BARANGAY = 'This report belongs to another barangay. Only its own barangay can view it and take action.';
@@ -43,6 +42,14 @@ export default function BarangayVerifyReportDetailScreen({ navigation, route }: 
   const [confirmedWasteType, setConfirmedWasteType] = useState<AIWasteType>('mixed_waste');
 
   const [blocked, setBlocked] = useState('');
+  // The cleanup crew's before and after photos, once a cleanup is under way or done.
+  const [cleanupTask, setCleanupTask] = useState<CleanupTask | undefined>();
+  useEffect(() => {
+    if (!report || !['assigned', 'in_progress', 'completed'].includes(report.status)) return;
+    let alive = true;
+    latestCleanupTaskFor(report).then((t) => { if (alive) setCleanupTask(t); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [report]);
 
   useEffect(() => {
     getReportById(reportId).then((r) => {
@@ -90,10 +97,10 @@ export default function BarangayVerifyReportDetailScreen({ navigation, route }: 
       if (report) notifyReportVerified(report, user).catch(() => undefined);
       Alert.alert(
         'Report verified',
-        'The reporter has been told, and the report was forwarded to the Barangay Captain. Do you want to propose a cleanup schedule now? The Captain approves it.',
+        'The reporter has been told. Do you want to schedule a cleanup crew now?',
         [
           { text: 'Later', style: 'cancel', onPress: () => navigation.goBack() },
-          { text: 'Propose a schedule', onPress: () => navigation.replace('BarangayAssignCrew', { reportId }) },
+          { text: 'Schedule a cleanup', onPress: () => navigation.replace('BarangayAssignCrew', { reportId }) },
         ],
       );
     } catch (e) {
@@ -192,17 +199,14 @@ export default function BarangayVerifyReportDetailScreen({ navigation, route }: 
           {[
             { k: 'Report #', v: report.reportNumber ?? report.id.slice(0, 12) },
             { k: 'Submitted by', v: report.userName || '—' },
-            { k: 'Concern', v: report.concernType ? CONCERN_LABELS[report.concernType] : '—' },
-            { k: 'Incident date', v: report.incidentDate ? formatDateKey(report.incidentDate) : '—' },
             { k: 'Submitted', v: formatPH(report.createdAt) },
-            { k: 'GPS location', v: report.location ? `${report.location.latitude.toFixed(5)}°N, ${report.location.longitude.toFixed(5)}°E` : '—' },
-            { k: 'Spot accuracy', v: report.location ? precisionLabel(report.location) : '—' },
-            { k: 'Primary waste', v: report.aiAnalysis?.wasteTypes?.[0]?.label || '—' },
+            { k: 'Location', v: report.location?.address || report.location?.barangay || report.barangay || '—' },
+            ...(report.concernType ? [{ k: 'Concern', v: CONCERN_LABELS[report.concernType] }] : []),
+            { k: 'Waste', v: report.aiAnalysis?.wasteTypes?.[0]?.label || '—' },
             { k: 'Severity', v: report.severity, badge: true },
-            { k: 'Hazardous', v: report.aiAnalysis?.hazardousDetected ? 'Yes' : 'No', red: report.aiAnalysis?.hazardousDetected },
-            { k: 'CNN confidence', v: report.aiAnalysis ? `${report.aiAnalysis.confidence}%` : '—' },
-            { k: 'Notes', v: report.notes || '—' },
-          ].map((row) => (
+            ...(report.aiAnalysis?.hazardousDetected ? [{ k: 'Hazardous', v: 'Yes, handle with care', red: true }] : []),
+            ...(report.notes ? [{ k: 'Notes', v: report.notes }] : []),
+          ].map((row: { k: string; v: string; badge?: boolean; red?: boolean }) => (
             <View key={row.k} style={styles.detailRow}>
               <Text style={styles.detailKey}>{row.k}</Text>
               {row.badge ? (
@@ -216,11 +220,8 @@ export default function BarangayVerifyReportDetailScreen({ navigation, route }: 
 
         {!alreadyDecided && (
           <View style={styles.confirmCard}>
-            <Text style={styles.confirmTitle}>Confirm AI classification</Text>
-            <Text style={styles.confirmSub}>
-              Correct these if the AI got it wrong — your confirmation (or correction) becomes the
-              training label used to improve future accuracy.
-            </Text>
+            <Text style={styles.confirmTitle}>Is the AI right?</Text>
+            <Text style={styles.confirmSub}>Tap to change anything it got wrong.</Text>
             <View style={styles.confirmRow}>
               <Text style={styles.confirmLabel}>Severity</Text>
               <TouchableOpacity style={styles.confirmSelector} onPress={cycleSeverity}>
@@ -259,12 +260,15 @@ export default function BarangayVerifyReportDetailScreen({ navigation, route }: 
             )}
           </View>
         )}
-        {(report.nearbyReportCount ?? 0) >= HOTSPOT_MIN_REPORTS && (
-          <View style={[styles.flagCard, { backgroundColor: colors.redBg, borderColor: colors.red }]}>
-            <Text style={[styles.flagTitle, { color: colors.redText }]}>Hotspot</Text>
-            <Text style={[styles.flagText, { color: colors.redText }]}>
-              {report.nearbyReportCount} reports within 100 m in the last 90 days. Consider a checkpoint, signage or a volunteer cleanup here.
-            </Text>
+        {cleanupTask && (
+          <View style={{ gap: 8 }}>
+            <CleanupResultCard
+              title={cleanupTask.status === 'completed' ? '✅ Cleanup: before and after' : '🚛 Cleanup under way: before and after'}
+              result={{ ...cleanupResultOf(cleanupTask), confirmedAt: cleanupTask.confirmedAt ?? '' }}
+            />
+            <TouchableOpacity style={styles.assignBtn} onPress={() => navigation.navigate('CleanupTaskDetail', { taskId: cleanupTask.id })}>
+              <Text style={styles.verifyBtnText}>{cleanupTask.status === 'completed' && !cleanupTask.confirmedAt ? 'Review and confirm the cleanup' : 'Open the cleanup'}</Text>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -274,13 +278,13 @@ export default function BarangayVerifyReportDetailScreen({ navigation, route }: 
               This report was already {report.status === 'rejected' ? 'rejected' : `marked as ${report.status}`}.
               {report.rejectionReason ? ` Reason: ${report.rejectionReason}` : ''}
             </Text>
-            {(report.status === 'verified' || report.status === 'assigned') && (
+            {(report.status === 'verified' || (report.status === 'assigned' && !cleanupTask)) && (
               <TouchableOpacity
                 style={styles.assignBtn}
                 onPress={() => navigation.navigate('BarangayAssignCrew', { reportId })}
-                accessibilityLabel="Propose a cleanup schedule"
+                accessibilityLabel="Schedule a cleanup"
               >
-                <Text style={styles.verifyBtnText}>Propose a cleanup schedule</Text>
+                <Text style={styles.verifyBtnText}>Schedule a cleanup</Text>
               </TouchableOpacity>
             )}
           </View>
