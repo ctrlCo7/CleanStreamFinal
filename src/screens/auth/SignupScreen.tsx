@@ -41,6 +41,7 @@ export default function SignupScreen({ navigation }: Props) {
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [barangayId, setBarangayId] = useState('');
   const [pickingBarangay, setPickingBarangay] = useState(false);
   const [employeeId, setEmployeeId] = useState('');
@@ -63,6 +64,10 @@ export default function SignupScreen({ navigation }: Props) {
     }
     if (password.length < 6) {
       Alert.alert('Weak password', 'Password must be at least 6 characters.');
+      return;
+    }
+    if (confirmPassword !== password) {
+      Alert.alert('Passwords don’t match', 'Type the same password in both boxes.');
       return;
     }
     if (role !== 'cleanup_team' && !selectedBarangay) {
@@ -207,7 +212,25 @@ export default function SignupScreen({ navigation }: Props) {
 
         <View style={styles.field}>
           <Text style={styles.fieldLabel}>Password</Text>
-          <TextInput style={styles.input} placeholder="Create password (min 6 chars)" placeholderTextColor={colors.textHint} secureTextEntry value={password} onChangeText={setPassword} />
+          <TextInput style={styles.input} placeholder="Create password (min 6 chars)" placeholderTextColor={colors.textHint} secureTextEntry value={password} onChangeText={setPassword} textContentType="newPassword" autoComplete="new-password" />
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.fieldLabel}>Confirm password</Text>
+          <TextInput
+            style={[styles.input, !!confirmPassword && confirmPassword !== password && { borderColor: colors.red }]}
+            placeholder="Type the password again"
+            placeholderTextColor={colors.textHint}
+            secureTextEntry
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            textContentType="newPassword"
+            autoComplete="new-password"
+            accessibilityLabel="Confirm password"
+          />
+          {!!confirmPassword && confirmPassword !== password && (
+            <Text style={{ fontSize: 12, color: colors.red, marginTop: 4 }}>Passwords don’t match.</Text>
+          )}
         </View>
 
         <TouchableOpacity style={styles.primaryBtn} onPress={handleRegister} disabled={loading} activeOpacity={0.85}>

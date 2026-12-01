@@ -17,6 +17,7 @@ import { CleanupResultCard } from '../../components/report/CleanupResultCard';
 import { cleanupResultOf, latestCleanupTaskFor } from '../../services/crewService';
 import { WASTE_TYPE_LABELS } from '../../services/wasteAnalysis';
 import { canViewReport } from '../../services/assignmentRules';
+import { locationUnconfirmed } from '../../services/locationTrust';
 import { explainWriteError } from '../../utils/firestoreErrors';
 import { notifyReportRejected, notifyReportVerified } from '../../services/workflowNotifications';
 
@@ -246,6 +247,18 @@ export default function BarangayVerifyReportDetailScreen({ navigation, route }: 
           </View>
         )}
 
+        {/* No GPS: the reporter searched for the place or used the barangay centre. */}
+        {locationUnconfirmed(report.location) && (
+          <View style={[styles.flagCard, { backgroundColor: colors.amberBg, borderColor: colors.amber }]}>
+            <Text style={[styles.flagTitle, { color: colors.amberText }]}>Location not confirmed by GPS</Text>
+            <Text style={[styles.flagText, { color: colors.amberText }]}>
+              {report.location?.source === 'search'
+                ? 'The reporter searched for this place by name because their phone had no GPS. '
+                : 'The reporter’s phone had no GPS, so this is only the barangay’s centre. '}
+              Make sure the photo matches a real spot in your barangay before approving.
+            </Text>
+          </View>
+        )}
         {/* Same spot reported again, or a place where dumping keeps returning */}
         {!!report.duplicateOfNumber && (
           <View style={[styles.flagCard, { backgroundColor: colors.purpleBg, borderColor: colors.purple }]}>

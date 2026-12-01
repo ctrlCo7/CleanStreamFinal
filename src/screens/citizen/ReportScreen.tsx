@@ -25,10 +25,11 @@ import { watchLocation, CEBU_BARANGAYS, CebuBarangay } from '../../services/loca
 import { analyzeWastePhoto, loadLocalModel } from '../../services/aiService';
 import { appSettings } from '../../services/appSettings';
 import { WasteKind, listKinds, shouldSuggestMorePhotos, wasteKindsInFrame } from '../../services/photoTips';
-import { createReport } from '../../services/reportsService';
+import { createReport, getReportsByUser } from '../../services/reportsService';
 import { GeoLocation } from '../../types';
 import { LocationSearchModal } from '../../components/common/LocationSearchModal';
 import { precisionLabel } from '../../utils/locationPrecision';
+import { MAX_UNCONFIRMED_PER_DAY, barangaysNear, locationUnconfirmed, searchedPlaceProblem, unconfirmedReportsToday } from '../../services/locationTrust';
 import { BarangayChoice, BarangayPickerSheet } from '../../components/common/BarangayPickerSheet';
 import { BackIcon, CameraIcon } from '../../components/common/TabIcons';
 import Svg, { Path, Circle, Rect } from 'react-native-svg';
@@ -85,7 +86,6 @@ export default function CitizenReportScreen() {
   const [processing, setProcessing] = useState(false);
   const [aiStep, setAiStep] = useState(0);
   // Set while analysis runs; calling it stops waiting and files the report without AI.
-  const skipAnalysisRef = useRef<(() => void) | null>(null);
 
   const [showSearch, setShowSearch] = useState(false);
   const promptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -102,6 +102,11 @@ export default function CitizenReportScreen() {
   // Once the photo is taken, the report point stays put: walking away
   // afterwards must not drag the waste location along with the phone.
   const lockedRef = useRef(false);
+  // The reporter's registered barangay: without GPS, reports stay in or near it.
+  const homeBarangay = CEBU_BARANGAYS.find((b) => b.id === user?.barangayId) ?? null;
+  // The report point as it is now, for the GPS watch below (which can't read state directly).
+  const locationRef = useRef<GeoLocation | null>(null);
+  useEffect(() => { locationRef.current = location; }, [location]);
   const withChosenBarangay = (loc: GeoLocation): GeoLocation => {
     const b = chosenBarangayRef.current;
     return b ? { ...loc, barangay: b.name, barangayId: b.id } : loc;
@@ -147,6 +152,16 @@ export default function CitizenReportScreen() {
         gotFixRef.current = true;
         const fix: GeoLocation = { ...loc, source: 'gps' };
         setGpsFix(fix);
+        // A real GPS position replaces a stand-in that it doesn't back up: the barangay centre,
+        // or a searched place too far from where the phone actually is (no false reports).
+        const current = locationRef.current;
+        if (pickedManuallyRef.current && !lockedRef.current && current && locationUnconfirmed(current)
+          && (current.source !== 'search' || searchedPlaceProblem(current, fix) !== null)) {
+          pickedManuallyRef.current = false;
+          if (current.source === 'search') {
+            Alert.alert('Using your GPS location', 'Your phone found its GPS position, and it is far from the place you searched. The report will use where you are now.');
+          }
+        }
         if (pickedManuallyRef.current || lockedRef.current) return;
         setLocation(withChosenBarangay(fix));
         setGeoStatus('found');
@@ -213,6 +228,29 @@ export default function CitizenReportScreen() {
     if (!photoUri) { Alert.alert('Photo required', 'Please capture a photo first.'); return; }
     if (!location) { Alert.alert('Location needed', 'Waiting for GPS location...'); return; }
     if (!user) return;
+    // Without GPS the place can't be checked: only a few such reports a day, and the reporter
+    // confirms they are really there.
+    if (locationUnconfirmed(location)) {
+      const sentToday = await getReportsByUser(user.uid).then((r) => unconfirmedReportsToday(r)).catch(() => 0);
+      if (sentToday >= MAX_UNCONFIRMED_PER_DAY) {
+        Alert.alert(
+          'Turn on your location',
+          `You've already sent ${MAX_UNCONFIRMED_PER_DAY} reports without GPS today. To send more, turn on location and Wi-Fi, or step outside so your phone can find where you are.`,
+        );
+        return;
+      }
+      const sure = await new Promise<boolean>((resolve) => Alert.alert(
+        'Are you at this place now?',
+        `Your phone couldn't confirm ${location.address ? `"${location.address.split(',')[0]}"` : 'this place'} with GPS. `
+          + 'Only report waste you can see here right now. Officials check every report and reject false ones.',
+        [
+          { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Yes, I’m here', onPress: () => resolve(true) },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) },
+      ));
+      if (!sure) return;
+    }
     const userName = `${user.firstName} ${user.lastName}`;
     setProcessing(true);
     setAiStep(0);
@@ -249,12 +287,9 @@ export default function CitizenReportScreen() {
 
     // ── STEP 2: AI analysis, duplicate check, alerts (all non-critical) ────
     setAiStep(1);
-    // The reporter can stop waiting at any time ("Skip analysis").
-    const skip = new Promise<void>((resolve) => { skipAnalysisRef.current = resolve; });
     const { ai, aiIssue, proximity } = await analyzeAndSaveReport({
-      reportId, reportNumber, userId: user.uid, location, photoUri, waterContext: 'unknown', skip, concernType,
+      reportId, reportNumber, userId: user.uid, location, photoUri, waterContext: 'unknown', concernType,
     });
-    skipAnalysisRef.current = null;
 
     setAiStep(AI_STEPS.length);
     setProcessing(false);
@@ -539,7 +574,8 @@ export default function CitizenReportScreen() {
               {lockedRef.current && location.source === 'gps' ? ' · saved where the photo was taken' : ''}
             </Text>
           )}
-          {geoStatus !== 'found' && (
+          {/* Only once GPS has failed: while it works, the report uses where the phone is. */}
+          {(geoStatus === 'error' || geoStatus === 'manual') && (
             <TouchableOpacity style={styles.searchLocationBtn} onPress={() => setShowSearch(true)}>
               <Text style={styles.searchLocationText}>🔍 {t('report.searchLocation')}</Text>
             </TouchableOpacity>
@@ -598,15 +634,20 @@ export default function CitizenReportScreen() {
           <View style={styles.modelBadge}>
             <Text style={styles.modelBadgeText}>{t('report.savedBadge')}</Text>
           </View>
-          <TouchableOpacity style={styles.skipBtn} onPress={() => skipAnalysisRef.current?.()}>
-            <Text style={styles.skipBtnText}>{t('report.skip')}</Text>
-          </TouchableOpacity>
         </View>
       )}
       <LocationSearchModal
         visible={showSearch}
         onClose={() => setShowSearch(false)}
         onSelect={(loc) => {
+          // You can only report where you are: a searched place far from the phone's GPS is refused.
+          // Without GPS, only places in or near the reporter's own barangay.
+          const problem = searchedPlaceProblem(loc, gpsFix, homeBarangay);
+          if (problem) {
+            setShowSearch(false);
+            Alert.alert('Can’t use that place', problem);
+            return;
+          }
           pickedManuallyRef.current = true;
           const picked: GeoLocation = { ...loc, source: 'search' };
           setLocation(withChosenBarangay(picked));
@@ -621,7 +662,16 @@ export default function CitizenReportScreen() {
         selectedId={location?.barangayId}
         homeId={user?.barangayId}
         // Without a GPS position, only barangays with a known centre point can stand in for it.
-        choices={location && geoStatus !== 'manual' ? undefined : CEBU_BARANGAYS.map((b) => ({ id: b.id, name: b.name }))}
+        // With GPS, only barangays near the phone (the waterway can be just across a boundary).
+        choices={gpsFix
+          ? [
+              ...(gpsFix.barangayId && gpsFix.barangay ? [{ id: gpsFix.barangayId, name: gpsFix.barangay }] : []),
+              ...barangaysNear(gpsFix, CEBU_BARANGAYS).filter((c) => c.id !== gpsFix.barangayId).map((c) => ({ id: c.id, name: c.name })),
+            ]
+          // Without GPS: the reporter's own barangay and its neighbours.
+          : homeBarangay
+            ? barangaysNear({ latitude: homeBarangay.lat, longitude: homeBarangay.lng }, CEBU_BARANGAYS).map((c) => ({ id: c.id, name: c.name }))
+            : CEBU_BARANGAYS.map((c) => ({ id: c.id, name: c.name }))}
         onClose={() => setPickingBarangay(false)}
         onPick={(b) => { setPickingBarangay(false); chooseReportBarangay(b); }}
       />
@@ -745,8 +795,6 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
     backgroundColor: Colors.tealLight, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6,
   },
   modelBadgeText: { fontSize: 10, color: Colors.tealDark },
-  skipBtn: { marginTop: 4, paddingVertical: 10, paddingHorizontal: 22, borderRadius: 22, borderWidth: 1, borderColor: Colors.borderMid },
-  skipBtnText: { fontSize: 12, fontWeight: '600', color: Colors.textSecondary },
   formCard: {
     backgroundColor: Colors.white, borderRadius: 16, padding: 14, gap: 9,
     shadowColor: Colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 1,

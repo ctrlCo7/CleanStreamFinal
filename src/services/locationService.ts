@@ -1,4 +1,5 @@
 import * as Location from 'expo-location';
+import { inSearchArea } from './locationTrust';
 import { GeoLocation } from '../types';
 import { withTimeout } from '../utils/async';
 import { getCurrentPosition, watchPosition } from './devicePosition';
@@ -387,10 +388,11 @@ export const searchPlaces = async (query: string): Promise<PlaceResult[]> => {
   let nominatimError = '';
   try {
     const items = await getJson<Array<{ place_id: number; lat: string; lon: string; name?: string; display_name: string; address?: Record<string, string> }>>(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&countrycodes=ph&viewbox=123.70,10.50,124.05,10.15&q=${encodeURIComponent(q)}`,
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&countrycodes=ph&viewbox=123.70,10.50,124.05,10.15&bounded=1&q=${encodeURIComponent(q)}`,
       NOMINATIM_HEADERS, 10000, 'Nominatim',
     );
-    return items.map((it) => {
+    // Only places inside the Cebu City area: a report can't be placed somewhere else.
+    return items.filter((it) => inSearchArea(parseFloat(it.lat), parseFloat(it.lon))).map((it) => {
       const place = placeFromNominatim(it);
       return {
         id: String(it.place_id),
@@ -410,7 +412,7 @@ export const searchPlaces = async (query: string): Promise<PlaceResult[]> => {
       `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${CEBU_LAT}&lon=${CEBU_LON}&bbox=123.70,10.15,124.05,10.50&limit=8`,
       undefined, 15000, 'Photon',
     );
-    return (data.features ?? []).map((f, i) => {
+    return (data.features ?? []).filter((f) => inSearchArea(f.geometry.coordinates[1], f.geometry.coordinates[0])).map((f, i) => {
       const place = placeFromPhoton(f.properties);
       return {
         id: `${f.properties.osm_id ?? i}-${i}`,

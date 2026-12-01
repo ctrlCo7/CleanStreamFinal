@@ -65,7 +65,6 @@ const en = {
   'report.step2': 'Analyzing the waste',
   'report.step3': 'Sending to your barangay',
   'report.savedBadge': 'The AI runs on your phone',
-  'report.skip': 'Skip analysis',
   'report.failedTitle': 'Report not sent',
   'report.failedBody': "Couldn't send your report. Check your connection and try again.",
   'report.noInternetTitle': 'No internet connection',
