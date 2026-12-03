@@ -13,8 +13,9 @@
 #   winget install --id Ninja-build.Ninja -e
 param(
   [switch]$Install,
-  # arm64-v8a: real phones (2017 onwards). x86_64: the PC emulator. Add armeabi-v7a for old 32-bit phones.
-  [string]$Abis = 'arm64-v8a,x86_64'
+  # arm64-v8a: 64-bit phones. armeabi-v7a: phones on a 32-bit Android, which refuse an APK
+  # without it ("App not installed, package invalid"). x86_64: the PC emulator.
+  [string]$Abis = 'arm64-v8a,armeabi-v7a,x86_64'
 )
 $ErrorActionPreference = 'Stop'
 

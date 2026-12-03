@@ -68,8 +68,9 @@ jobs:
       - name: Compile the APK
         if: steps.existing.outputs.skip != 'true'
         working-directory: android
-        # arm64-v8a: real phones. x86_64: the PC emulator.
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon
+        # arm64-v8a: 64-bit phones. armeabi-v7a: phones on a 32-bit Android (budget and older ones),
+        # which refuse an APK without it ("App not installed, package invalid"). x86_64: the PC emulator.
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64 --no-daemon
 
       - name: Check the signing key
         if: steps.existing.outputs.skip != 'true'
