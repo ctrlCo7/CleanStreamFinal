@@ -327,6 +327,8 @@ export interface WasteReport {
   // Set right after submission by checkNearbyReports (reportProximity.ts).
   duplicateOf?: string;
   duplicateOfNumber?: string;
+  /** The reporter allowed these photos to be used to train the waste-detection AI. */
+  aiTrainingConsent?: boolean;
   duplicateDistanceM?: number;
   /** Reports within 100 m in the last 90 days, this one included; 3+ makes it a hotspot. */
   nearbyReportCount?: number;

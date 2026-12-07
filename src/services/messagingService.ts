@@ -108,7 +108,8 @@ export const subscribeToMessages = (
     orderBy('timestamp', 'asc'),
   );
   return onSnapshot(q, (snap) => {
-    const messages = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Message));
+    // 'estimate': a message just sent shows the phone's time until the server stamps it.
+    const messages = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) } as Message));
     callback(messages);
   });
 };

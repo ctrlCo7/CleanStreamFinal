@@ -34,6 +34,8 @@ interface MapPreviewProps {
   height?: number;
   tagText?: string;
   accentColor?: string;
+  /** Where the preview opens (default: Cebu City). */
+  region?: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
 }
 
 const CEBU_REGION = {
@@ -49,6 +51,7 @@ export function MapPreview({
   height = 130,
   tagText = 'Live hotspot map · Tap to expand',
   accentColor,
+  region = CEBU_REGION,
 }: MapPreviewProps) {
   const { colors, isDark } = useTheme();
   // Only real positions in the Philippines: one broken position must not blank the preview.
@@ -76,7 +79,7 @@ export function MapPreview({
         {Platform.OS !== 'web' && (
           useFallbackMap ? (
             <OsmMapView
-              region={CEBU_REGION}
+              region={region}
               markers={osmMarkers}
               interactive={false}
               style={StyleSheet.absoluteFill}
@@ -87,7 +90,7 @@ export function MapPreview({
                 style={StyleSheet.absoluteFill}
                 // Google Maps with CleanStream's style on Android, matching Apple Maps on iOS.
                 {...nativeMapLook(isDark)}
-                initialRegion={CEBU_REGION}
+                initialRegion={region}
                 scrollEnabled={false}
                 zoomEnabled={false}
                 pitchEnabled={false}

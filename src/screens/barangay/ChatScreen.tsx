@@ -2,11 +2,13 @@ import type { ScrollViewInstance } from 'react-native';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
-  StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator,
+  StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../../hooks/useTheme';
+import { useKeyboardInset } from '../../hooks/useKeyboardInset';
+import { formatMessageTime } from '../../utils/dates';
 import { ThemeColors } from '../../constants/theme';
 import { RootStackParamList, Message } from '../../types';
 import { BackIcon, SendIcon } from '../../components/common/TabIcons';
@@ -26,6 +28,12 @@ export default function BarangayChatScreen({ navigation, route }: Props) {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const keyboardInset = useKeyboardInset();
+
+  // Keep the newest message in view when the keyboard opens.
+  useEffect(() => {
+    if (keyboardInset > 0) setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+  }, [keyboardInset]);
 
   // A barangay-inbox chat passes the citizen's ID; otherwise derive the other participant's
   // ID from conversationId (format: uid1_uid2).
@@ -67,14 +75,6 @@ export default function BarangayChatScreen({ navigation, route }: Props) {
     }
   }, [input, user, conversationId, receiverId, reportTag, sending]);
 
-  const formatTime = (ts: unknown): string => {
-    if (!ts) return '';
-    try {
-      const d = typeof ts === 'string' ? new Date(ts)
-        : (ts as { toDate?: () => Date }).toDate?.() ?? new Date();
-      return d.toLocaleTimeString([], { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit' });
-    } catch { return ''; }
-  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -91,7 +91,7 @@ export default function BarangayChatScreen({ navigation, route }: Props) {
         </View>
       </View>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={{ flex: 1, paddingBottom: keyboardInset }}>
         <ScrollView ref={scrollRef} contentContainerStyle={styles.chatBody} showsVerticalScrollIndicator={false}>
           {messages.length === 0 && (
             <View style={styles.emptyChat}>
@@ -105,7 +105,7 @@ export default function BarangayChatScreen({ navigation, route }: Props) {
                 <View style={[styles.bubble, isMe ? styles.bubbleBhw : styles.bubbleOther]}>
                   <Text style={[styles.bubbleText, isMe && { color: '#fff' }]}>{msg.content}</Text>
                 </View>
-                <Text style={[styles.bubbleTime, isMe ? styles.timeR : styles.timeL]}>{formatTime(msg.timestamp)}</Text>
+                <Text style={[styles.bubbleTime, isMe ? styles.timeR : styles.timeL]}>{formatMessageTime(msg.timestamp)}</Text>
               </View>
             );
           })}
@@ -133,7 +133,7 @@ export default function BarangayChatScreen({ navigation, route }: Props) {
             {sending ? <ActivityIndicator size="small" color="#fff" /> : <SendIcon size={16} />}
           </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

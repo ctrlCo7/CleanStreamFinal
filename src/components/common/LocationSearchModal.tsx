@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Keyboard, Modal, SafeAreaView, StyleSheet,
+  ActivityIndicator, FlatList, Keyboard, Modal, StyleSheet,
   Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { ThemeColors } from '../../constants/theme';
 import { GeoLocation } from '../../types';

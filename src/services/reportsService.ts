@@ -104,6 +104,8 @@ export const createReport = async (
     photoURL?: string;
     /** More live captures of the same waste, uploaded with the main photo. */
     extraPhotoUris?: string[];
+    /** The reporter allowed the photos to be used to train the AI. */
+    aiTrainingConsent?: boolean;
   },
 ): Promise<{ reportId: string; reportNumber: string; photoURLs?: string[] }> => {
   if (opts?.reportId) {
@@ -163,6 +165,7 @@ export const createReport = async (
     ...(opts?.concernType ? { concernType: opts.concernType } : {}),
     ...(opts?.incidentDate ? { incidentDate: opts.incidentDate } : {}),
     ...(opts?.fromCheckpointId ? { fromCheckpointId: opts.fromCheckpointId } : {}),
+    ...(typeof opts?.aiTrainingConsent === 'boolean' ? { aiTrainingConsent: opts.aiTrainingConsent } : {}),
     photoURL,
     ...(extraURLs.length ? { photoURLs: [photoURL, ...extraURLs] } : {}),
     createdAt: serverTimestamp(),

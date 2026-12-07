@@ -2,8 +2,9 @@ import { formatDay } from '../../utils/dates';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
-  View, Text, ScrollView, TouchableOpacity, StyleSheet, SafeAreaView, RefreshControl,
+  View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, TextInput,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme } from '../../hooks/useTheme';
 import { ThemeColors } from '../../constants/theme';
@@ -25,6 +26,7 @@ export default function CitizenHistoryScreen() {
   const { user } = useAppSelector((s) => s.auth);
   const { userReports, loading } = useAppSelector((s) => s.reports);
   const [filter, setFilter] = useState<FilterType>('All');
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     if (user?.uid) dispatch(fetchUserReports(user.uid));
@@ -37,13 +39,22 @@ export default function CitizenHistoryScreen() {
     }, [user?.uid, dispatch]),
   );
 
-  const filtered = userReports.filter((r) => {
+  // Same groups as the Home screen: "In progress" is everything accepted but not yet cleaned up.
+  const byChip = userReports.filter((r) => {
     if (filter === 'All') return true;
     if (filter === 'Pending') return r.status === 'pending';
-    if (filter === 'In progress') return r.status === 'in_progress';
+    if (filter === 'In progress') return ['verified', 'assigned', 'in_progress'].includes(r.status);
     if (filter === 'Resolved') return r.status === 'completed';
     return true;
   });
+  // Search: report number, barangay, waste type, severity, status or date.
+  const q = search.trim().toLowerCase();
+  const filtered = q
+    ? byChip.filter((r) => [
+      r.reportNumber, r.location?.barangay, r.barangay, r.aiAnalysis?.wasteTypes?.[0]?.label,
+      r.severity, r.status.replace('_', ' '), formatDay(r.createdAt),
+    ].some((v) => typeof v === 'string' && v.toLowerCase().includes(q)))
+    : byChip;
 
   const total = userReports.length;
   const resolved = userReports.filter((r) => r.status === 'completed').length;
@@ -64,7 +75,7 @@ export default function CitizenHistoryScreen() {
   const filters: FilterType[] = ['All', 'Pending', 'In progress', 'Resolved'];
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Report history</Text>
       </View>
@@ -101,35 +112,54 @@ export default function CitizenHistoryScreen() {
           </View>
         </ScrollView>
 
-        {/* Timeline */}
-        <Text style={styles.sectionTitle}>Timeline</Text>
-        {filtered.length === 0 && (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>No reports match this filter.</Text>
+        {/* Search */}
+        <TextInput
+          style={styles.search}
+          placeholder="Search report no., barangay, waste, status…"
+          placeholderTextColor={colors.textHint}
+          value={search}
+          onChangeText={setSearch}
+          returnKeyType="search"
+          autoCorrect={false}
+          clearButtonMode="while-editing"
+        />
+
+        {/* Reports table */}
+        <View style={styles.table}>
+          <View style={[styles.tr, styles.thead]}>
+            <Text style={[styles.th, styles.colReport]}>Report</Text>
+            <Text style={[styles.th, styles.colDate]}>Date</Text>
+            <Text style={[styles.th, styles.colWaste]}>Waste</Text>
+            <Text style={[styles.th, styles.colStatus]}>Status</Text>
           </View>
-        )}
-        {filtered.map((report, i) => (
-          <TouchableOpacity
-            key={report.id}
-            style={styles.timelineItem}
-            onPress={() => navigation.navigate('CitizenDetail', { reportId: report.id })}
-          >
-            <View style={styles.tlDotCol}>
-              <View style={[styles.tlDot, { backgroundColor: getStatusColor(report.status, colors) }]} />
-              {i < filtered.length - 1 && <View style={styles.tlLine} />}
-            </View>
-            <View style={styles.tlBody}>
-              <Text style={styles.tlTitle}>{report.location?.barangay || 'Unknown'}</Text>
-              <Text style={styles.tlSub}>
-                {formatDay(report.createdAt)} · {report.severity} ·{' '}
-                {report.aiAnalysis?.wasteTypes[0]?.label || ''} ·{' '}
-                <Text style={{ color: getStatusColor(report.status, colors), fontWeight: '500' }}>
+          {filtered.length === 0 && (
+            <Text style={styles.emptyText}>{q ? `No reports match "${search.trim()}".` : 'No reports match this filter.'}</Text>
+          )}
+          {filtered.map((report, i) => (
+            <TouchableOpacity
+              key={report.id}
+              style={[styles.tr, i % 2 === 1 && styles.trAlt]}
+              onPress={() => navigation.navigate('CitizenDetail', { reportId: report.id })}
+              accessibilityRole="button"
+            >
+              <View style={styles.colReport}>
+                <Text style={styles.td} numberOfLines={1}>{report.location?.barangay || report.barangay || 'Unknown'}</Text>
+                <Text style={styles.tdSub} numberOfLines={1}>{report.reportNumber || report.id.slice(0, 10)}</Text>
+              </View>
+              <Text style={[styles.td, styles.colDate]}>{formatDay(report.createdAt)}</Text>
+              <View style={styles.colWaste}>
+                <Text style={styles.td} numberOfLines={1}>{report.aiAnalysis?.wasteTypes?.[0]?.label || '—'}</Text>
+                <Text style={styles.tdSub}>{report.severity}</Text>
+              </View>
+              <View style={styles.colStatus}>
+                <Text style={[styles.status, { color: getStatusColor(report.status, colors) }]} numberOfLines={1}>
                   {report.status.replace('_', ' ')}
                 </Text>
-              </Text>
-            </View>
-          </TouchableOpacity>
-        ))}
+              </View>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <Text style={styles.countNote}>{filtered.length} of {total} report{total === 1 ? '' : 's'}</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -171,12 +201,22 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     shadowColor: Colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 1,
   },
-  emptyText: { fontSize: 12, color: Colors.textHint },
-  timelineItem: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
-  tlDotCol: { alignItems: 'center', gap: 2, width: 12 },
-  tlDot: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
-  tlLine: { width: 1.5, flex: 1, backgroundColor: Colors.border, minHeight: 24 },
-  tlBody: { flex: 1, paddingBottom: 12 },
-  tlTitle: { fontSize: 12, fontWeight: '500', color: Colors.textPrimary },
-  tlSub: { fontSize: 10, color: Colors.textMuted, marginTop: 2 },
+  emptyText: { fontSize: 12, color: Colors.textHint, padding: 16, textAlign: 'center' },
+  search: {
+    backgroundColor: Colors.white, borderRadius: 12, borderWidth: 0.5, borderColor: Colors.borderMid,
+    paddingHorizontal: 12, paddingVertical: 9, fontSize: 13, color: Colors.textPrimary,
+  },
+  table: { backgroundColor: Colors.white, borderRadius: 14, borderWidth: 0.5, borderColor: Colors.border, overflow: 'hidden' },
+  tr: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 9 },
+  trAlt: { backgroundColor: Colors.grayBg },
+  thead: { backgroundColor: Colors.tealLight, paddingVertical: 7 },
+  th: { fontSize: 11, fontWeight: '700', color: Colors.tealDark },
+  td: { fontSize: 12, color: Colors.textPrimary },
+  tdSub: { fontSize: 10, color: Colors.textMuted, marginTop: 1, textTransform: 'capitalize' },
+  colReport: { flex: 1.4 },
+  colDate: { flex: 1 },
+  colWaste: { flex: 1.2 },
+  colStatus: { flex: 0.9 },
+  status: { fontSize: 11, fontWeight: '600', textTransform: 'capitalize' },
+  countNote: { fontSize: 11, color: Colors.textHint, textAlign: 'right' },
 });

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, SafeAreaView,
+  View, Text, TouchableOpacity, StyleSheet,
   ScrollView, ActivityIndicator, Alert, Image, TextInput,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as ImagePicker from 'expo-image-picker';
@@ -32,6 +33,8 @@ import { precisionLabel } from '../../utils/locationPrecision';
 import { MAX_UNCONFIRMED_PER_DAY, barangaysNear, locationUnconfirmed, searchedPlaceProblem, unconfirmedReportsToday } from '../../services/locationTrust';
 import { BarangayChoice, BarangayPickerSheet } from '../../components/common/BarangayPickerSheet';
 import { BackIcon, CameraIcon } from '../../components/common/TabIcons';
+import { TrainingConsentModal } from '../../components/report/TrainingConsentModal';
+import { getTrainingConsent, setTrainingConsent } from '../../services/trainingConsent';
 import Svg, { Path, Circle, Rect } from 'react-native-svg';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -53,6 +56,18 @@ export default function CitizenReportScreen() {
   const [photoUris, setPhotoUris] = useState<string[]>([]);
   const photoUri = photoUris[0] ?? null;
   const addPhoto = (uri: string) => setPhotoUris((p) => [...p, uri].slice(0, MAX_PHOTOS));
+  // May the photos be used to train the AI? Asked after the first photo, remembered per account.
+  const [trainingConsent, setTrainingConsentState] = useState<boolean | null>(null);
+  const [askingConsent, setAskingConsent] = useState(false);
+  const consentUid = useAppSelector((st) => st.auth.user?.uid);
+  useEffect(() => {
+    if (consentUid) getTrainingConsent(consentUid).then(setTrainingConsentState);
+  }, [consentUid]);
+  const answerConsent = (allowed: boolean) => {
+    setTrainingConsentState(allowed);
+    setAskingConsent(false);
+    if (consentUid) setTrainingConsent(consentUid, allowed);
+  };
   const removePhoto = (index: number) => setPhotoUris((p) => p.filter((_, i) => i !== index));
 
   // A quick on-device look at the main photo while the reporter fills in the form: if it shows
@@ -220,6 +235,7 @@ export default function CitizenReportScreen() {
         console.warn('[Report] Photo downscale failed, using original capture:', e);
         addPhoto(result.assets[0].uri);
       }
+      if (trainingConsent === null) setAskingConsent(true);
     }
   };
 
@@ -273,7 +289,7 @@ export default function CitizenReportScreen() {
     try {
       const result = await createReport(
         user.uid, user.role, userName, photoUri, location, notes, undefined, location.barangayId, location.barangay,
-        { concernType, incidentDate, fromCheckpointId: params?.fromCheckpointId, extraPhotoUris: photoUris.slice(1) },
+        { concernType, incidentDate, fromCheckpointId: params?.fromCheckpointId, extraPhotoUris: photoUris.slice(1), aiTrainingConsent: trainingConsent === true },
       );
       reportId = result.reportId;
       reportNumber = result.reportNumber;
@@ -433,6 +449,15 @@ export default function CitizenReportScreen() {
             )}
             <Text style={styles.thumbCount}>{photoUris.length}/{MAX_PHOTOS}</Text>
           </View>
+        )}
+
+        {photoUris.length > 0 && trainingConsent !== null && (
+          <TouchableOpacity style={styles.consentRow} onPress={() => setAskingConsent(true)} accessibilityRole="button">
+            <Text style={styles.consentText}>
+              {trainingConsent ? '🤖 These photos may help train the AI.' : '🤖 These photos won’t be used to train the AI.'}
+            </Text>
+            <Text style={styles.consentLink}>Change</Text>
+          </TouchableOpacity>
         )}
 
         {checkingPhoto && photoUris.length > 0 && (
@@ -675,11 +700,19 @@ export default function CitizenReportScreen() {
         onClose={() => setPickingBarangay(false)}
         onPick={(b) => { setPickingBarangay(false); chooseReportBarangay(b); }}
       />
+      <TrainingConsentModal visible={askingConsent} onAnswer={answerConsent} onClose={() => setAskingConsent(false)} />
     </SafeAreaView>
   );
 }
 
 const createStyles = (Colors: ThemeColors) => StyleSheet.create({
+  consentRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+    backgroundColor: Colors.white, borderRadius: 10, borderWidth: 0.5, borderColor: Colors.border,
+    paddingHorizontal: 12, paddingVertical: 8,
+  },
+  consentText: { flex: 1, fontSize: 12, color: Colors.textMuted },
+  consentLink: { fontSize: 12, fontWeight: '600', color: Colors.tealDark },
   container: { flex: 1, backgroundColor: Colors.grayBg },
   geoHint: { fontSize: 11, color: Colors.textMuted, marginTop: 2 },
   chooseBrgyBtn: { marginTop: 8, alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: Colors.tealLight, borderWidth: 1, borderColor: Colors.tealMid },

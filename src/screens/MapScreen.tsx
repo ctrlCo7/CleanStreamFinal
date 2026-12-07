@@ -21,9 +21,12 @@ import { MapErrorBoundary } from '../components/common/MapErrorBoundary';
 import { useMapEngine } from '../hooks/useMapFallback';
 import { OsmArea, OsmMapView, OsmMarker } from '../components/common/OsmMapView';
 import { severityPinProps } from '../components/map/severityPin';
-import { findHotspots, HOTSPOT_RADIUS_M } from '../services/reportProximity';
+import { DUPLICATE_RADIUS_M, findHotspots, findPossibleDuplicates, HOTSPOT_RADIUS_M, reportsNear } from '../services/reportProximity';
+import { getReportById } from '../services/reportsService';
 
 const HOTSPOT_COLOR = '#DC2626';
+// The ring around the one report opened from its details (the 50 m duplicate radius).
+const FOCUS_COLOR = '#0F766E';
 import { formatVolume } from '../utils/units';
 import { nativeMapLook } from '../components/map/mapTheme';
 import { useAppSelector } from '../store/hooks';
@@ -37,6 +40,8 @@ import {
   SeverityCount,
   MapRegion,
   regionForPoints,
+  isMappablePosition,
+  reportSeverity,
 } from '../utils/mapUtils';
 
 
@@ -207,21 +212,52 @@ const MapLegend = memo(({ styles }: { styles: ReturnType<typeof createStyles> })
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
-export default function MapScreen({ navigation }: Props) {
+export default function MapScreen({ navigation, route }: Props) {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { reports, loading, counts, total, error: reportsError, hiddenCount } = useMapReports();
   const [filter, setFilter] = useState('All');
+
+  // Opened from a report's details: show only that report, highlighted, until "Show all reports".
+  const focusId = route.params?.focusReport;
+  const [showAll, setShowAll] = useState(false);
+  const focusing = !!focusId && !showAll;
+  const [fetchedFocus, setFetchedFocus] = useState<WasteReport | null>(null);
+  const focusReport = useMemo(
+    () => (focusId ? reports.find((r) => r.id === focusId) ?? fetchedFocus : null),
+    [focusId, reports, fetchedFocus],
+  );
+  useEffect(() => {
+    // A cleaned-up report is not among the live pins: load it on its own.
+    if (!focusId || loading || reports.some((r) => r.id === focusId)) return;
+    let alive = true;
+    getReportById(focusId)
+      .then((r) => {
+        if (alive && r && isMappablePosition(r.location?.latitude, r.location?.longitude)) {
+          setFetchedFocus({ ...r, severity: reportSeverity(r) });
+        }
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [focusId, loading, reports]);
   const viewer = useAppSelector((s) => s.auth.user);
   const mapRef = React.useRef<MapView>(null);
 
   // Frame the reports when the map opens: the default Cebu City view can leave a barangay's
   // pins (e.g. in the uplands) just off screen. Worked out once, so the user's panning sticks.
   const [reportsView, setReportsView] = useState<MapRegion | null>(null);
+  const [framedFor, setFramedFor] = useState('');
   useEffect(() => {
-    if (reportsView || loading || reports.length === 0) return;
+    if (focusing) {
+      if (!focusReport || framedFor === `focus:${focusReport.id}`) return;
+      setReportsView({ latitude: focusReport.location.latitude, longitude: focusReport.location.longitude, latitudeDelta: 0.006, longitudeDelta: 0.006 });
+      setFramedFor(`focus:${focusReport.id}`);
+      return;
+    }
+    if (framedFor === 'all' || loading || reports.length === 0) return;
     setReportsView(regionForPoints(reports.map((r) => ({ latitude: r.location.latitude, longitude: r.location.longitude }))));
-  }, [loading, reports, reportsView]);
+    setFramedFor('all');
+  }, [focusing, focusReport, framedFor, loading, reports]);
   const [nativeReady, setNativeReady] = useState(false);
   // Expo Go and dev builds only (__DEV__): a one-line diagnostic of where the pins go.
   const [osmDebug, setOsmDebug] = useState('');
@@ -235,10 +271,11 @@ export default function MapScreen({ navigation }: Props) {
 
   // Filtered marker list — recomputed only when reports or filter change
   const filtered = useMemo(() => {
+    if (focusing) return focusReport ? [focusReport] : [];
     if (filter === 'All') return reports;
     const lower = filter.toLowerCase() as SeverityLevel;
     return reports.filter((r) => r.severity === lower);
-  }, [reports, filter]);
+  }, [reports, filter, focusing, focusReport]);
 
   // Stable navigation callback — prevents SeverityMarker re-renders from function identity change
   const handleNavigate = useCallback(
@@ -260,9 +297,27 @@ export default function MapScreen({ navigation }: Props) {
     id: r.id, latitude: r.location.latitude, longitude: r.location.longitude, status: r.status,
     createdAt: new Date(r.createdAt), approximate: !!r.location.address?.includes('(approximate'),
   }))), [reports]);
+  const points = useMemo(() => reports.map((r) => ({
+    id: r.id, latitude: r.location.latitude, longitude: r.location.longitude, status: r.status,
+    createdAt: new Date(r.createdAt), approximate: !!r.location.address?.includes('(approximate'),
+  })), [reports]);
+  // Possibly the same pile reported more than once: open reports within 50 m, filed within 24 h.
+  const duplicateIds = useMemo(() => findPossibleDuplicates(points), [points]);
+  // In focus mode: the other open reports within 50 m of this one.
+  const nearFocus = useMemo(() => {
+    if (!focusReport) return [];
+    const self = points.find((p) => p.id === focusReport.id) ?? {
+      id: focusReport.id, latitude: focusReport.location.latitude, longitude: focusReport.location.longitude,
+      status: focusReport.status, createdAt: new Date(focusReport.createdAt),
+    };
+    return reportsNear(self, points);
+  }, [focusReport, points]);
+  const visibleHotspots = focusing ? [] : hotspots;
   const osmAreas: OsmArea[] = useMemo(
-    () => hotspots.map((h, i) => ({ id: `hs${i}`, latitude: h.latitude, longitude: h.longitude, radiusM: HOTSPOT_RADIUS_M, color: HOTSPOT_COLOR })),
-    [hotspots],
+    () => focusing && focusReport
+      ? [{ id: 'focus', latitude: focusReport.location.latitude, longitude: focusReport.location.longitude, radiusM: DUPLICATE_RADIUS_M, color: FOCUS_COLOR }]
+      : hotspots.map((h, i) => ({ id: `hs${i}`, latitude: h.latitude, longitude: h.longitude, radiusM: HOTSPOT_RADIUS_M, color: HOTSPOT_COLOR })),
+    [hotspots, focusing, focusReport],
   );
 
   const osmMarkers: OsmMarker[] = useMemo(
@@ -289,12 +344,27 @@ export default function MapScreen({ navigation }: Props) {
           <Text style={styles.headerTitle}>Waste Map</Text>
           {/* Everyone only sees their own barangay's reports. */}
           <Text style={{ fontSize: 12, color: colors.textMuted }} numberOfLines={1}>
-            {viewer?.barangay ? `Brgy. ${viewer.barangay}` : 'No barangay on your account'}
+            {focusing ? `Report ${focusReport?.reportNumber ?? ''}`.trim() : viewer?.barangay ? `Brgy. ${viewer.barangay}` : 'No barangay on your account'}
           </Text>
         </View>
         <View style={{ width: 34 }} />
       </View>
 
+      {focusing ? (
+        <View style={styles.focusBar}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.focusTitle}>Only this report is shown</Text>
+            <Text style={styles.focusSub}>
+              {nearFocus.length === 0
+                ? `No other open report within ${DUPLICATE_RADIUS_M} m.`
+                : `${nearFocus.length} other open report${nearFocus.length === 1 ? '' : 's'} within ${DUPLICATE_RADIUS_M} m: possibly the same waste.`}
+            </Text>
+          </View>
+          <TouchableOpacity style={styles.focusBtn} onPress={() => setShowAll(true)} accessibilityRole="button">
+            <Text style={styles.focusBtnText}>Show all</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (<>
       {/* ── Severity filter chips ── */}
       <View style={styles.filterBar}>
         <ScrollView
@@ -318,6 +388,17 @@ export default function MapScreen({ navigation }: Props) {
 
       {/* ── Severity counts (above map) ── */}
       <StatsBar counts={counts} activeFilter={filter} onFilter={handleFilter} styles={styles} />
+
+      {/* ── Possible duplicates and hotspots (by distance) ── */}
+      <View style={styles.radiusRow}>
+        <Text style={styles.radiusText}>
+          <Text style={styles.radiusCount}>{duplicateIds.size}</Text> possible duplicate{duplicateIds.size === 1 ? '' : 's'} (within {DUPLICATE_RADIUS_M} m, same day)
+        </Text>
+        <Text style={styles.radiusText}>
+          <Text style={[styles.radiusCount, { color: HOTSPOT_COLOR }]}>{hotspots.length}</Text> hotspot{hotspots.length === 1 ? '' : 's'} (3+ within {HOTSPOT_RADIUS_M} m)
+        </Text>
+      </View>
+      </>)}
 
       {/* ── Map ── */}
       <View style={styles.mapContainer}>
@@ -361,7 +442,17 @@ export default function MapScreen({ navigation }: Props) {
                   onSelect={handleSelect}
                 />
               ))}
-              {hotspots.map((h, i) => (
+              {focusing && focusReport && (
+                <Circle
+                  center={{ latitude: focusReport.location.latitude, longitude: focusReport.location.longitude }}
+                  radius={DUPLICATE_RADIUS_M}
+                  strokeColor={FOCUS_COLOR}
+                  strokeWidth={2}
+                  fillColor="rgba(15,118,110,0.18)"
+                  zIndex={0}
+                />
+              )}
+              {visibleHotspots.map((h, i) => (
                 <Circle
                   key={`hs${i}-${h.count}`}
                   center={{ latitude: h.latitude, longitude: h.longitude }}
@@ -392,7 +483,7 @@ export default function MapScreen({ navigation }: Props) {
         )}
 
         {/* Why the map is empty, instead of a silent "0 reports" */}
-        {!loading && (reportsError || total === 0) && !selected && (
+        {!loading && !focusing && (reportsError || total === 0) && !selected && (
           <View style={[styles.mapNote, reportsError ? styles.mapNoteError : null]}>
             <Text style={[styles.mapNoteText, reportsError ? styles.mapNoteErrorText : null]}>
               {reportsError
@@ -438,8 +529,8 @@ export default function MapScreen({ navigation }: Props) {
       {/* ── Bottom summary bar ── */}
       <View style={styles.bottomBar}>
         <Text style={styles.bottomTotal}>
-          {filtered.length} of {total} report{total !== 1 ? 's' : ''} shown
-          {hotspots.length > 0 ? ` · ${hotspots.length} hotspot${hotspots.length === 1 ? '' : 's'}` : ''}
+          {focusing ? `1 of ${total} report${total !== 1 ? 's' : ''} shown` : `${filtered.length} of ${total} report${total !== 1 ? 's' : ''} shown`}
+          {!focusing && hotspots.length > 0 ? ` · ${hotspots.length} hotspot${hotspots.length === 1 ? '' : 's'}` : ''}
         </Text>
         <Text style={styles.bottomSub}>Live · cleaned-up sites drop off</Text>
       </View>
@@ -451,6 +542,24 @@ export default function MapScreen({ navigation }: Props) {
 
 const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   container:  { flex: 1, backgroundColor: Colors.grayBg },
+
+  // One report opened from its details
+  focusBar: {
+    backgroundColor: Colors.tealLight, flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 0.5, borderBottomColor: Colors.border,
+  },
+  focusTitle: { fontSize: 13, fontWeight: '600', color: Colors.tealDark },
+  focusSub: { fontSize: 11, color: Colors.textMuted, marginTop: 2 },
+  focusBtn: { backgroundColor: Colors.teal, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  focusBtnText: { color: '#fff', fontSize: 12, fontWeight: '600' },
+
+  // Possible duplicates / hotspots counts
+  radiusRow: {
+    flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6,
+    paddingHorizontal: 14, paddingBottom: 8, backgroundColor: Colors.white,
+  },
+  radiusText: { fontSize: 11, color: Colors.textMuted },
+  radiusCount: { fontWeight: '700', color: Colors.purpleText },
 
   // Header
   header: {

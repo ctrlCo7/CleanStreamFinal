@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, SafeAreaView, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../../hooks/useTheme';
 import { useAppSettings } from '../../services/appSettings';
@@ -11,6 +12,8 @@ import { Badge } from '../../components/common/Badge';
 import { BackIcon } from '../../components/common/TabIcons';
 import { getReportById, reportPhotos } from '../../services/reportsService';
 import { PhotoGallery } from '../../components/common/PhotoGallery';
+import { MapPreview } from '../../components/common/MapPreview';
+import { isMappablePosition } from '../../utils/mapUtils';
 import { useMessageBarangay } from '../../hooks/useMessageBarangay';
 import { BarangayPickerSheet } from '../../components/common/BarangayPickerSheet';
 import { reportBarangayId } from '../../services/assignmentRules';
@@ -169,11 +172,21 @@ export default function CitizenReportDetailScreen({ navigation, route }: Props) 
           </View>
         )}
 
+        {/* Where it is: only this report, tap for the full map focused on it */}
+        {isMappablePosition(report.location?.latitude, report.location?.longitude) && (
+          <View style={{ marginTop: 14 }}>
+            <MapPreview
+              pins={[{ id: report.id, latitude: report.location.latitude, longitude: report.location.longitude, severity: report.severity }]}
+              region={{ latitude: report.location.latitude, longitude: report.location.longitude, latitudeDelta: 0.006, longitudeDelta: 0.006 }}
+              onPress={() => navigation.navigate('Map', { focusReport: report.id })}
+              tagText="This report · Tap to enlarge"
+              height={140}
+            />
+          </View>
+        )}
+
         {/* Actions */}
         <View style={styles.actions}>
-          <TouchableOpacity style={styles.outlineBtn} onPress={() => navigation.navigate('Map', {})}>
-            <Text style={styles.outlineBtnText}>🗺️ Map</Text>
-          </TouchableOpacity>
 {features.messaging && (
           <TouchableOpacity style={styles.primaryBtn} onPress={handleMessageBarangay} disabled={contactingBarangay}>
             {contactingBarangay
@@ -237,7 +250,7 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   stepLabel: { fontSize: 9, color: Colors.textHint, textAlign: 'center' },
   stepLabelDone: { color: Colors.tealDark },
   stepLabelActive: { color: Colors.blueText },
-  actions: { flexDirection: 'row', gap: 8 },
+  actions: { flexDirection: 'row', gap: 8, marginTop: 12 },
   outlineBtn: {
     flex: 1, backgroundColor: Colors.white, borderWidth: 0.5, borderColor: Colors.borderMid,
     borderRadius: 11, paddingVertical: 9, alignItems: 'center', justifyContent: 'center',

@@ -109,3 +109,38 @@ export function findHotspots(
   }
   return out;
 }
+
+type MapPoint = { id: string; latitude: number; longitude: number; createdAt: Date; status: string; approximate?: boolean };
+const isOpenPoint = (r: MapPoint) => !r.approximate && !['rejected', 'cancelled', 'completed'].includes(r.status);
+
+/**
+ * Possible duplicates among the reports on a map: open reports with another open report within
+ * DUPLICATE_RADIUS_M that was filed within DUPLICATE_WINDOW_H of it (either one first). Returns
+ * the ids of every report in such a pair, so the count is "reports that may be the same pile".
+ */
+export function findPossibleDuplicates(reports: MapPoint[]): Set<string> {
+  const open = reports.filter(isOpenPoint);
+  const out = new Set<string>();
+  for (let i = 0; i < open.length; i++) {
+    for (let j = i + 1; j < open.length; j++) {
+      const a = open[i];
+      const b = open[j];
+      if (Math.abs(a.createdAt.getTime() - b.createdAt.getTime()) > DUPLICATE_WINDOW_H * 3600_000) continue;
+      if (distanceM(a.latitude, a.longitude, b.latitude, b.longitude) <= DUPLICATE_RADIUS_M) {
+        out.add(a.id);
+        out.add(b.id);
+      }
+    }
+  }
+  return out;
+}
+
+/** Other open reports within `radiusM` of `target` (any date), nearest first. */
+export function reportsNear(target: MapPoint, reports: MapPoint[], radiusM: number = DUPLICATE_RADIUS_M): MapPoint[] {
+  return reports
+    .filter((r) => r.id !== target.id && isOpenPoint(r))
+    .map((r) => ({ r, d: distanceM(target.latitude, target.longitude, r.latitude, r.longitude) }))
+    .filter((x) => x.d <= radiusM)
+    .sort((x, y) => x.d - y.d)
+    .map((x) => x.r);
+}

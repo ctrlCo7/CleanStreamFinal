@@ -14,9 +14,11 @@ interface BarChartProps {
   maxValue?: number;
   height?: number;
   title?: string;
+  /** Print each bar's number above it (default on). */
+  showValues?: boolean;
 }
 
-export function BarChart({ data, maxValue, height = 70, title }: BarChartProps) {
+export function BarChart({ data, maxValue, height = 70, title, showValues = true }: BarChartProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const max = maxValue || Math.max(...data.map((d) => d.value), 1);
@@ -24,18 +26,19 @@ export function BarChart({ data, maxValue, height = 70, title }: BarChartProps) 
   return (
     <View style={styles.card}>
       {title && <Text style={styles.title}>{title}</Text>}
-      <View style={[styles.chart, { height }]}>
+      <View style={[styles.chart, { minHeight: height + (showValues ? 18 : 0) }]}>
         {data.map((d, i) => {
           const barH = Math.max(3, (d.value / max) * height * 0.9);
           return (
             <View key={i} style={styles.col}>
+              {showValues && <Text style={styles.value}>{d.value}</Text>}
               <View
                 style={[
                   styles.bar,
                   { height: barH, backgroundColor: d.color || colors.teal },
                 ]}
               />
-              <Text style={styles.label}>{d.label}</Text>
+              <Text style={styles.label} numberOfLines={2}>{d.label}</Text>
             </View>
           );
         })}
@@ -74,7 +77,13 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
     minHeight: 3,
   },
   label: {
-    fontSize: 8,
-    color: Colors.textHint,
+    fontSize: 9,
+    color: Colors.textMuted,
+    textAlign: 'center',
+  },
+  value: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.textPrimary,
   },
 });

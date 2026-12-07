@@ -2,10 +2,13 @@ import type { ScrollViewInstance } from 'react-native';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
-  StyleSheet, SafeAreaView, KeyboardAvoidingView, Platform, Alert,
+  StyleSheet, Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../../hooks/useTheme';
+import { useKeyboardInset } from '../../hooks/useKeyboardInset';
+import { formatMessageTime } from '../../utils/dates';
 import { ThemeColors } from '../../constants/theme';
 import { RootStackParamList, Message } from '../../types';
 import { useAppSelector } from '../../store/hooks';
@@ -24,6 +27,12 @@ export default function CitizenChatScreen({ navigation, route }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const keyboardInset = useKeyboardInset();
+
+  // Keep the newest message in view when the keyboard opens.
+  useEffect(() => {
+    if (keyboardInset > 0) setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+  }, [keyboardInset]);
 
   // A barangay inbox passes its key; otherwise derive the other participant's ID from
   // conversationId (format: uid1_uid2).
@@ -59,10 +68,6 @@ export default function CitizenChatScreen({ navigation, route }: Props) {
     }
   };
 
-  const formatTime = (ts: string) => {
-    const d = new Date(ts);
-    return d.toLocaleTimeString([], { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit' });
-  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -83,7 +88,7 @@ export default function CitizenChatScreen({ navigation, route }: Props) {
         </View>
       </View>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={{ flex: 1, paddingBottom: keyboardInset }}>
         {/* Messages */}
         <ScrollView
           ref={scrollRef}
@@ -99,7 +104,7 @@ export default function CitizenChatScreen({ navigation, route }: Props) {
                   <Text style={[styles.bubbleText, isMe && { color: '#fff' }]}>{msg.content}</Text>
                 </View>
                 <Text style={[styles.bubbleTime, isMe ? styles.bubbleTimeR : styles.bubbleTimeL]}>
-                  {isMe ? '' : `${msg.senderName} · `}{formatTime(msg.timestamp)}
+                  {isMe ? '' : `${msg.senderName} · `}{formatMessageTime(msg.timestamp)}
                 </Text>
               </View>
             );
@@ -131,7 +136,7 @@ export default function CitizenChatScreen({ navigation, route }: Props) {
             <SendIcon size={16} />
           </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

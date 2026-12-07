@@ -46,6 +46,20 @@ export function formatDayAndTime(value: unknown): string {
   return toJsDate(value) ? `${formatDay(value)}, ${formatClock(value)}` : '-';
 }
 
+/**
+ * The time under a chat bubble: "2:30 PM" today, "Dec 2, 2:30 PM" on another day. A message the
+ * server has not stamped yet (just sent, or offline) shows "Sending…", never "Invalid Date".
+ */
+export function formatMessageTime(value: unknown, now: Date = new Date()): string {
+  const d = toJsDate(value);
+  if (!d) return 'Sending…';
+  const p = PH(d);
+  const today = PH(now);
+  const sameDay = p.getUTCFullYear() === today.getUTCFullYear()
+    && p.getUTCMonth() === today.getUTCMonth() && p.getUTCDate() === today.getUTCDate();
+  return sameDay ? formatClock(d) : `${MONTHS[p.getUTCMonth()]} ${p.getUTCDate()}, ${formatClock(d)}`;
+}
+
 /** "14:30" -> "2:30 PM" (the app stores task/event times as 24-hour HH:mm text). */
 export function formatHHmm(hhmm: string | undefined): string {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm ?? '');

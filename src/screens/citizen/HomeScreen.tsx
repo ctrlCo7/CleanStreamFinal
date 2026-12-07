@@ -13,6 +13,7 @@ import { MapPreview } from '../../components/common/MapPreview';
 import { BellIcon, CameraIcon } from '../../components/common/TabIcons';
 import { subscribeToNotifications } from '../../services/notificationService';
 import { isRainySeason } from '../../services/waterwayAssessment';
+import { findPossibleDuplicates } from '../../services/reportProximity';
 import { useT } from '../../hooks/useT';
 import { useAppSettings } from '../../services/appSettings';
 import Svg, { Path, Circle } from 'react-native-svg';
@@ -48,6 +49,19 @@ export default function CitizenHomeScreen() {
   const inProgress = userReports.filter((r) => !['completed', 'rejected', 'cancelled'].includes(r.status)).length;
   const resolved = userReports.filter((r) => r.status === 'completed').length;
   const recentReports = userReports.slice(0, 3);
+  // My open reports that may be the same waste reported twice: flagged when filed (another report
+  // within 50 m in 24 h), or two of my own reports that close together.
+  const possibleDuplicates = useMemo(() => {
+    const open = userReports.filter((r) => !['completed', 'rejected', 'cancelled'].includes(r.status));
+    const ids = findPossibleDuplicates(open
+      .filter((r) => typeof r.location?.latitude === 'number' && typeof r.location?.longitude === 'number')
+      .map((r) => ({
+        id: r.id, latitude: r.location.latitude, longitude: r.location.longitude, status: r.status,
+        createdAt: new Date(r.createdAt), approximate: !!r.location.address?.includes('(approximate'),
+      })));
+    open.forEach((r) => { if (r.duplicateOfNumber) ids.add(r.id); });
+    return ids.size;
+  }, [userReports]);
 
   const hotspots = recentReports
     .filter((r) => typeof r.location?.latitude === 'number' && typeof r.location?.longitude === 'number')
@@ -67,14 +81,6 @@ export default function CitizenHomeScreen() {
           <Text style={styles.greeting}>{greeting}, {user?.firstName || t('home.there')}</Text>
           <Text style={styles.headerSub}>{user?.barangay ? `Brgy. ${user.barangay} · Cebu City` : t('home.cityWaterways')}</Text>
         </View>
-        {features.mapView && (
-        <TouchableOpacity style={styles.iconBtn} onPress={() => navigation.navigate('Map', {})} accessibilityLabel="Open map">
-          <Svg width={18} height={18} viewBox="0 0 16 16" fill="none">
-            <Path d="M8 2a5 5 0 0 1 5 5c0 3.5-5 8-5 8S3 10 3 7a5 5 0 0 1 5-5z" stroke={colors.textSecondary} strokeWidth="1.6" strokeLinecap="round" />
-            <Circle cx="8" cy="7" r="1.5" stroke={colors.textSecondary} strokeWidth="1.6" />
-          </Svg>
-        </TouchableOpacity>
-        )}
         <TouchableOpacity style={styles.iconBtn} onPress={() => navigation.navigate('CitizenNotifications')} accessibilityLabel="Notifications">
           <BellIcon color={colors.textSecondary} size={18} />
           {hasUnreadNotifs && <View style={styles.notifDot} />}
@@ -114,6 +120,7 @@ export default function CitizenHomeScreen() {
             { v: totalReports, l: t('home.statFiled'), c: colors.textPrimary },
             { v: inProgress, l: t('home.statProgress'), c: colors.amber },
             { v: resolved, l: t('home.statCleaned'), c: colors.teal },
+            { v: possibleDuplicates, l: t('home.statDuplicates'), c: colors.purpleText },
           ].map((s, i) => (
             <React.Fragment key={s.l}>
               {i > 0 && <View style={styles.statDivider} />}
@@ -130,7 +137,6 @@ export default function CitizenHomeScreen() {
         {/* Map */}
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>{t('home.map')}</Text>
-          <TouchableOpacity onPress={() => navigation.navigate('Map', {})}><Text style={styles.link}>{t('home.openMap')}</Text></TouchableOpacity>
         </View>
         <MapPreview pins={hotspots} onPress={() => navigation.navigate('Map', {})} tagText={t('home.mapTag')} />
         <View style={styles.legend}>
@@ -249,7 +255,7 @@ const createStyles = (Colors: ThemeColors) => StyleSheet.create({
   statsCard: { flexDirection: 'row', backgroundColor: Colors.surface, borderRadius: 18, paddingVertical: 14, ...shadow(Colors) },
   stat: { flex: 1, alignItems: 'center' },
   statValue: { fontSize: 24, fontWeight: '800' },
-  statLabel: { fontSize: 11, color: Colors.textMuted, marginTop: 2 },
+  statLabel: { fontSize: 11, color: Colors.textMuted, marginTop: 2, textAlign: 'center' },
   statDivider: { width: StyleSheet.hairlineWidth, backgroundColor: Colors.borderMid, marginVertical: 4 },
 
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
