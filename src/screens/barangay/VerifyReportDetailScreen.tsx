@@ -11,7 +11,7 @@ import { formatPH } from '../../utils/phTime';
 import { Badge } from '../../components/common/Badge';
 import { BackIcon } from '../../components/common/TabIcons';
 import { useAppSelector } from '../../store/hooks';
-import { getReportById, verifyReport, rejectReport, reportPhotos } from '../../services/reportsService';
+import { getReportById, verifyReport, rejectReport, reportPhotos, findEarlierDuplicate } from '../../services/reportsService';
 import { PhotoGallery } from '../../components/common/PhotoGallery';
 import { CleanupResultCard } from '../../components/report/CleanupResultCard';
 import { cleanupResultOf, latestCleanupTaskFor } from '../../services/crewService';
@@ -61,6 +61,17 @@ export default function BarangayVerifyReportDetailScreen({ navigation, route }: 
         if (!r) setBlocked('This report may have been removed.');
       }
       setLoading(false);
+      if (r && !r.duplicateOfNumber && canViewReport(r, user)) {
+        // Not flagged when filed (the reporter's phone only sees their own reports): look across
+        // every account in the barangay. Shown only; nothing is saved unless closed as duplicate.
+        findEarlierDuplicate(r)
+          .then((d) => {
+            if (d) setReport((prev) => (prev && prev.id === r.id
+              ? { ...prev, duplicateOf: d.id, duplicateOfNumber: d.reportNumber, duplicateDistanceM: d.distanceM }
+              : prev));
+          })
+          .catch(() => undefined);
+      }
       if (r) {
         setConfirmedSeverity(r.severity);
         setConfirmedWasteType(r.citizenWasteType ?? (r.aiAnalysis?.wasteTypes?.[0]?.type as AIWasteType) ?? 'mixed_waste');

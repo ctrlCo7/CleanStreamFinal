@@ -23,6 +23,8 @@ export interface AfterCreateInput {
   waterContext: WaterContext;
   /** What kind of concern the reporter chose, for the officials' notice. */
   concernType?: ConcernType;
+  /** A citizen: the duplicate check compares only with their own reports. */
+  onlyMine?: boolean;
   /** Resolves when the reporter taps "Skip analysis". */
   skip?: Promise<void>;
 }
@@ -41,7 +43,7 @@ export async function analyzeAndSaveReport(input: AfterCreateInput): Promise<Aft
     .catch((e) => console.warn('[Submit] Notification send failed (non-fatal):', e));
 
   // Runs alongside the AI.
-  const proximityPromise = withTimeout(checkNearbyReports(reportId, location, location.barangayId), 12000, 'Nearby check')
+  const proximityPromise = withTimeout(checkNearbyReports(reportId, location, location.barangayId, input.onlyMine ? userId : undefined), 12000, 'Nearby check')
     .catch((e) => { console.warn('[Submit] Nearby-report check failed (non-fatal):', e); return null; });
 
   let ai: AIAnalysisResult;

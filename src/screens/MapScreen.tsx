@@ -344,7 +344,7 @@ export default function MapScreen({ navigation, route }: Props) {
           <Text style={styles.headerTitle}>Waste Map</Text>
           {/* Everyone only sees their own barangay's reports. */}
           <Text style={{ fontSize: 12, color: colors.textMuted }} numberOfLines={1}>
-            {focusing ? `Report ${focusReport?.reportNumber ?? ''}`.trim() : viewer?.barangay ? `Brgy. ${viewer.barangay}` : 'No barangay on your account'}
+            {focusing ? `Report ${focusReport?.reportNumber ?? ''}`.trim() : viewer?.role === 'citizen' ? 'Your reports only' : viewer?.barangay ? `Brgy. ${viewer.barangay}` : 'No barangay on your account'}
           </Text>
         </View>
         <View style={{ width: 34 }} />
@@ -487,7 +487,9 @@ export default function MapScreen({ navigation, route }: Props) {
           <View style={[styles.mapNote, reportsError ? styles.mapNoteError : null]}>
             <Text style={[styles.mapNoteText, reportsError ? styles.mapNoteErrorText : null]}>
               {reportsError
-                ?? (viewer?.barangayId
+                ?? (viewer?.role === 'citizen'
+                  ? `You have no open reports on the map.${hiddenCount > 0 ? ` ${hiddenCount} of yours ${hiddenCount === 1 ? 'is' : 'are'} hidden (cleaned up, or no usable location).` : ''} Reports you file appear here.`
+                  : viewer?.barangayId
                   ? `No open reports in Brgy. ${viewer.barangay ?? 'your barangay'} right now.${hiddenCount > 0 ? ` ${hiddenCount} report${hiddenCount === 1 ? ' is' : 's are'} hidden (cleaned up, or no usable location).` : ''} New reports appear here as they come in.`
                   : 'Your account has no barangay, so there are no barangay reports to show. Your own reports still appear here.')}
             </Text>

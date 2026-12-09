@@ -143,9 +143,9 @@ await check("a Captain can't create a cleanup event for another barangay", asser
 await check('a Captain creates a cleanup event for their barangay', assertSucceeds(addDoc(collection(ad, 'cleanupEvents'), { organizedBy: 'ad', barangayId: 'b1' })));
 await check('any signed-in user can read alarms', assertSucceeds(getDoc(doc(ct, 'checkpointAlarms', 'b1'))));
 await check('citizen can still submit a report', assertSucceeds(setDoc(doc(ct, 'reports', 'r1'), { userId: 'ct', location: { latitude: 1, longitude: 2 }, status: 'pending', severity: 'low' })));
-await check("a citizen reads their barangay's report", assertSucceeds(getDoc(doc(as('vol1'), 'reports', 'r_b1'))));
+await check("a citizen can't read another account's report in their barangay", assertFails(getDoc(doc(as('vol1'), 'reports', 'r_b1'))));
 await check("a citizen can't read another barangay's report", assertFails(getDoc(doc(as('vol1'), 'reports', 'r_b2'))));
-await check("a citizen lists their barangay's reports (the map)", assertSucceeds(getDocs(query(collection(as('vol1'), 'reports'), where('barangayId', '==', 'b1')))));
+await check("a citizen can't list their barangay's reports", assertFails(getDocs(query(collection(as('vol1'), 'reports'), where('barangayId', '==', 'b1')))));
 await check("a citizen can't list every report", assertFails(getDocs(collection(as('vol1'), 'reports'))));
 await check("a citizen can't list another barangay's reports", assertFails(getDocs(query(collection(as('vol1'), 'reports'), where('barangayId', '==', 'b2')))));
 await check('a citizen still reads their own report filed in another barangay', assertSucceeds(getDoc(doc(as('ct'), 'reports', 'r_b2'))));

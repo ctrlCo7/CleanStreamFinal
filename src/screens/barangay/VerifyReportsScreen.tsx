@@ -8,6 +8,7 @@ import { Badge } from '../../components/common/Badge';
 import { BackIcon } from '../../components/common/TabIcons';
 import { useAppSelector } from '../../store/hooks';
 import { subscribeToBarangayReports } from '../../services/reportsService';
+import { findHotspots, findPossibleDuplicates } from '../../services/reportProximity';
 import { RootStackParamList, SeverityLevel, WasteReport } from '../../types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'BarangayVerify'>;
@@ -38,6 +39,23 @@ export default function BarangayVerifyReportsScreen({ navigation }: Props) {
     });
     return unsub;
   }, [myBarangayId, myBarangay, allReports]);
+
+  // Worked out live from every report in the barangay: a citizen's phone only sees its own
+  // reports, so it can't flag a duplicate of someone else's when filing.
+  const { dupIds, hotIds } = useMemo(() => {
+    const points = barangayReports
+      .filter((r) => typeof r.location?.latitude === 'number' && typeof r.location?.longitude === 'number')
+      .map((r) => ({
+        id: r.id, latitude: r.location.latitude, longitude: r.location.longitude, status: r.status,
+        createdAt: new Date(r.createdAt), approximate: !!r.location.address?.includes('(approximate'),
+      }));
+    return {
+      dupIds: findPossibleDuplicates(points),
+      hotIds: new Set(findHotspots(points).flatMap((h) => h.reportIds)),
+    };
+  }, [barangayReports]);
+  const isDup = (r: { id: string; duplicateOfNumber?: string }) => !!r.duplicateOfNumber || dupIds.has(r.id);
+  const isHot = (r: { id: string; nearbyReportCount?: number }) => (r.nearbyReportCount ?? 0) >= 3 || hotIds.has(r.id);
 
   const pending = barangayReports
     .filter((r) => r.status === 'pending')
@@ -96,10 +114,10 @@ export default function BarangayVerifyReportsScreen({ navigation }: Props) {
                 {new Date(report.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
                 {report.aiAnalysis?.confidence ? ` · AI ${report.aiAnalysis.confidence}%` : ''}
               </Text>
-              {(!!report.duplicateOfNumber || (report.nearbyReportCount ?? 0) >= 3) && (
+              {(isDup(report) || isHot(report)) && (
                 <View style={styles.flags}>
-                  {!!report.duplicateOfNumber && <Text style={[styles.flag, { color: colors.purpleText, backgroundColor: colors.purpleBg }]}>Possible duplicate</Text>}
-                  {(report.nearbyReportCount ?? 0) >= 3 && <Text style={[styles.flag, { color: colors.redText, backgroundColor: colors.redBg }]}>Hotspot</Text>}
+                  {isDup(report) && <Text style={[styles.flag, { color: colors.purpleText, backgroundColor: colors.purpleBg }]}>Possible duplicate</Text>}
+                  {isHot(report) && <Text style={[styles.flag, { color: colors.redText, backgroundColor: colors.redBg }]}>Hotspot</Text>}
                 </View>
               )}
             </View>

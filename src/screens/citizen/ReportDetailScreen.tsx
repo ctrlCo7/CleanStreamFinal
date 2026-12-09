@@ -57,7 +57,7 @@ export default function CitizenReportDetailScreen({ navigation, route }: Props) 
     getReportById(reportId)
       .then((r) => { setReport(r); if (!r) setLoadIssue('This report may have been removed.'); })
       .catch((err: { code?: string }) => setLoadIssue(err?.code === 'permission-denied'
-        ? 'This report belongs to another barangay. Only its own barangay can view it.'
+        ? 'This report belongs to another account. You can only view the reports you filed.'
         : 'Could not load this report. Please try again.'));
   }, [reportId]);
 

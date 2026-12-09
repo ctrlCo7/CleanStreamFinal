@@ -35,8 +35,9 @@ export function assignmentProblem(
 
 
 /**
- * Whether this viewer may open the report. Every role, citizens included, only sees their
- * own barangay's reports and any they filed themselves. firestore.rules enforces the same.
+ * Whether this viewer may open the report. Citizens only see the reports they filed
+ * themselves; officials and crews also see their own barangay's. firestore.rules enforces
+ * the same.
  */
 export function canViewReport(
   report: Pick<WasteReport, 'barangayId' | 'location' | 'userId'>,
@@ -44,6 +45,7 @@ export function canViewReport(
 ): boolean {
   if (!viewer) return false;
   if (report.userId === viewer.uid) return true;
+  if (viewer.role === 'citizen') return false;
   const barangayId = reportBarangayId(report);
   return !!barangayId && !!viewer.barangayId && barangayId === viewer.barangayId;
 }

@@ -305,6 +305,7 @@ export default function CitizenReportScreen() {
     setAiStep(1);
     const { ai, aiIssue, proximity } = await analyzeAndSaveReport({
       reportId, reportNumber, userId: user.uid, location, photoUri, waterContext: 'unknown', concernType,
+      onlyMine: user.role === 'citizen',
     });
 
     setAiStep(AI_STEPS.length);

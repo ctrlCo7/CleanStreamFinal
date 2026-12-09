@@ -534,11 +534,16 @@ export const checkNearbyReports = async (
   reportId: string,
   location: GeoLocation,
   barangayId?: string,
+  /** A citizen's phone may only read their own reports: compare with those. Officials see
+   *  other accounts' possible duplicates live on their review list instead. */
+  onlyUserId?: string,
 ): Promise<ProximityResult> => {
   const here = { latitude: location.latitude, longitude: location.longitude, approximate: isApproximateAddress(location.address) };
-  if (!barangayId || here.approximate) return { nearbyCount: 1, isHotspot: false };
+  if ((!barangayId && !onlyUserId) || here.approximate) return { nearbyCount: 1, isHotspot: false };
 
-  const snap = await getDocs(query(collection(db, 'reports'), where('barangayId', '==', barangayId)));
+  const snap = await getDocs(onlyUserId
+    ? query(collection(db, 'reports'), where('userId', '==', onlyUserId))
+    : query(collection(db, 'reports'), where('barangayId', '==', barangayId)));
   const candidates: NearbyCandidate[] = [];
   snap.forEach((d) => {
     const r = normalizeReport(d.id, d.data());
@@ -560,6 +565,35 @@ export const checkNearbyReports = async (
       : {}),
   });
   return result;
+};
+
+/**
+ * For officials reviewing a report: an earlier open report of the same spot (within 50 m, filed
+ * in the 24 hours before it), from any account in the barangay. A citizen's phone only checks
+ * against their own reports when filing, so this catches duplicates across accounts.
+ */
+export const findEarlierDuplicate = async (
+  report: WasteReport,
+): Promise<{ id: string; reportNumber: string; distanceM: number } | null> => {
+  const barangayId = report.barangayId ?? report.location?.barangayId;
+  const lat = report.location?.latitude;
+  const lng = report.location?.longitude;
+  const created = report.createdAt ? new Date(report.createdAt) : null;
+  if (!barangayId || typeof lat !== 'number' || typeof lng !== 'number' || !created || Number.isNaN(created.getTime())) return null;
+  const snap = await getDocs(query(collection(db, 'reports'), where('barangayId', '==', barangayId)));
+  const candidates: NearbyCandidate[] = [];
+  snap.forEach((d) => {
+    const r = normalizeReport(d.id, d.data());
+    const c = r.createdAt ? new Date(r.createdAt) : null;
+    if (typeof r.location?.latitude !== 'number' || typeof r.location?.longitude !== 'number' || !c || Number.isNaN(c.getTime())) return;
+    candidates.push({
+      id: r.id, reportNumber: r.reportNumber, latitude: r.location.latitude, longitude: r.location.longitude,
+      createdAt: c, status: r.status, approximate: isApproximateAddress(r.location?.address),
+    });
+  });
+  // "Now" is when this report was filed: only reports from the 24 hours before it count.
+  const result = findProximity({ latitude: lat, longitude: lng, approximate: isApproximateAddress(report.location?.address) }, candidates, report.id, created);
+  return result.duplicateOf ?? null;
 };
 
 /** A report ID made on the phone without a network call, so an offline report keeps one ID for good. */

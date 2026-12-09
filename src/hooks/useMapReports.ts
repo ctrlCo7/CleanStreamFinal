@@ -36,7 +36,8 @@ export function useMapReports(): UseMapReportsResult {
   const [areaLoaded, setAreaLoaded] = useState(false);
   const [mineLoaded, setMineLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const barangayId = useAppSelector((s) => s.auth.user?.barangayId);
+  // Citizens see only their own reports; officials and crews also their barangay's.
+  const barangayId = useAppSelector((s) => (s.auth.user?.role === 'citizen' ? undefined : s.auth.user?.barangayId));
   const uid = useAppSelector((s) => s.auth.user?.uid);
 
   useEffect(() => {

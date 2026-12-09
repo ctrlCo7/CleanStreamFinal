@@ -179,16 +179,18 @@ service cloud.firestore {
 
     // ─── Reports ───────────────────────────────────────────────────────────────
     match /reports/{reportId} {
-      // The Super Admin oversees every barangay in Cebu City and reads all reports. Everyone
-      // else (citizens, officials, crews) only sees their own barangay's reports,
-      // plus any report they filed themselves: queries must filter on barangayId or userId.
+      // The Super Admin oversees every barangay in Cebu City and reads all reports. Officials
+      // and crews see their own barangay's reports, plus any they filed themselves. Citizens
+      // see only the reports they filed themselves: never other accounts' reports, in their
+      // barangay or any other. Queries must filter on barangayId (staff) or userId.
       // An account without a barangay sees only its own reports.
       // A report that doesn't exist yet can be checked for (the offline queue asks "did my
       // upload already go through?" before creating the report); it reveals nothing.
       allow read: if isSuperAdmin()
                   || (isAuthenticated() && resource == null)
                   || (isAuthenticated()
-                      && (isOwner(resource.data.userId) || inMyBarangay(resource.data.barangayId)));
+                      && (isOwner(resource.data.userId)
+                          || (!isCitizen() && inMyBarangay(resource.data.barangayId))));
 
       // Fields only staff set during verification, scheduling and closing. A new report can't
       // arrive with them already filled in (e.g. pre-"verified", or with training labels).
